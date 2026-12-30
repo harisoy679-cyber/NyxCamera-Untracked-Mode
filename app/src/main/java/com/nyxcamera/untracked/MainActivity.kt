@@ -6,6 +6,9 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.SurfaceTexture
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -14,6 +17,7 @@ import android.view.TextureView
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -127,6 +131,12 @@ private fun CameraScreen() {
     var sensorAccuracy by remember { mutableIntStateOf(android.hardware.SensorManager.SENSOR_STATUS_UNRELIABLE) }
     var sensorFallback by remember { mutableStateOf(false) }
     var sensorAvailable by remember { mutableStateOf(false) }
+    var locationPermissionGranted by remember { mutableStateOf(
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    ) }
+    var skyLatitude by remember { mutableStateOf<Double?>(null) }
+    var skyLongitude by remember { mutableStateOf<Double?>(null) }
     var starAssist by remember { mutableStateOf(prefs.getBoolean("star_focus_assist", false)) }
     var starPoints by remember { mutableStateOf(emptyList<Pair<Float, Float>>()) }
     var focusSharpness by remember { mutableIntStateOf(0) }
@@ -134,6 +144,59 @@ private fun CameraScreen() {
     var busy by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
+    val locationManager = remember(context) { context.getSystemService(android.content.Context.LOCATION_SERVICE) as LocationManager }
+    val locationPermissionRequest = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        locationPermissionGranted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (locationPermissionGranted) {
+            try {
+                val best = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+                    .mapNotNull { provider -> runCatching { locationManager.getLastKnownLocation(provider) }.getOrNull() }
+                    .maxByOrNull { it.time }
+                best?.let { skyLatitude = it.latitude; skyLongitude = it.longitude }
+            } catch (_: SecurityException) { }
+        }
+    }
+
+    LaunchedEffect(skyGuide) {
+        if (skyGuide && !locationPermissionGranted) {
+            locationPermissionRequest.launch(arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            ))
+        }
+    }
+
+    DisposableEffect(skyGuide, locationPermissionGranted, context) {
+        if (!skyGuide || !locationPermissionGranted) {
+            onDispose { }
+        } else {
+            val listener = object : LocationListener {
+                override fun onLocationChanged(location: Location) {
+                    skyLatitude = location.latitude
+                    skyLongitude = location.longitude
+                }
+            }
+            try {
+                listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).forEach { provider ->
+                    runCatching {
+                        if (locationManager.isProviderEnabled(provider)) {
+                            locationManager.getLastKnownLocation(provider)?.let {
+                                if (skyLatitude == null || it.time > 0L) {
+                                    skyLatitude = it.latitude
+                                    skyLongitude = it.longitude
+                                }
+                            }
+                            locationManager.requestLocationUpdates(provider, 10_000L, 10f, listener, Looper.getMainLooper())
+                        }
+                    }
+                }
+            } catch (_: SecurityException) { }
+            onDispose { locationManager.removeUpdates(listener) }
+        }
+    }
 
     DisposableEffect(skyGuide, context) {
         if (!skyGuide) {
@@ -457,10 +520,9 @@ private fun CameraScreen() {
                         drawCircle(Color.White.copy(alpha = 0.9f), radius = 8.dp.toPx(), center = point, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
                     }
                 }
-                if (skyGuide && sensorAvailable) Canvas(Modifier.fillMaxSize()) {
-                    // Approximate fallback location; precise GPS integration is still required.
-                    val latitude = -7.6
-                    val longitude = 109.2
+                if (skyGuide && sensorAvailable && skyLatitude != null && skyLongitude != null) Canvas(Modifier.fillMaxSize()) {
+                    val latitude = skyLatitude!!
+                    val longitude = skyLongitude!!
                     val now = System.currentTimeMillis()
                     val halfAz = 32.0
                     val halfAlt = 24.0
@@ -526,6 +588,8 @@ private fun CameraScreen() {
                 if (skyGuide) Text(
                     "SKY GUIDE • AZ ${"%.0f".format(skyAzimuth)}°  ALT ${"%.0f".format(skyAltitude)}°" +
                         if (!sensorAvailable) " • SENSOR TIDAK TERSEDIA"
+                        else if (!locationPermissionGranted) " • IZINKAN LOKASI"
+                        else if (skyLatitude == null || skyLongitude == null) " • MENUNGGU GPS"
                         else if (sensorAccuracy == android.hardware.SensorManager.SENSOR_STATUS_UNRELIABLE) " • KOMPAS PERLU KALIBRASI"
                         else if (sensorFallback) " • SENSOR TANPA GYRO" else "",
                     color = accent, fontSize = 10.sp,
