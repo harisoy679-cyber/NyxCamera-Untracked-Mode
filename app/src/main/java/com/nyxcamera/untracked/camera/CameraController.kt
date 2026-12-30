@@ -66,6 +66,29 @@ class CameraController(private val context: Context, lens: Int = 0) {
     private val postProcessing = CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_POST_PROCESSING in caps
     private val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)!!
 
+    // Derive the guide field of view from the active physical camera, rather than
+    // assuming every phone lens has the same 64° × 48° coverage.
+    private val measuredFov: Pair<Double, Double> = run {
+        val physical = chars.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+        val focal = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+            ?.firstOrNull()?.toDouble()
+        if (physical != null && focal != null && focal > 0.0) {
+            fun angle(mm: Double) = Math.toDegrees(2.0 * kotlin.math.atan(mm / (2.0 * focal)))
+            val sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
+            val sensorWidth = physical.width.toDouble()
+            val sensorHeight = physical.height.toDouble()
+            if (sensorOrientation == 90 || sensorOrientation == 270) {
+                angle(sensorHeight) to angle(sensorWidth)
+            } else {
+                angle(sensorWidth) to angle(sensorHeight)
+            }
+        } else {
+            64.0 to 48.0 // Explicit approximate fallback when metadata is missing.
+        }
+    }
+    val horizontalFieldOfViewDegrees: Double get() = measuredFov.first
+    val verticalFieldOfViewDegrees: Double get() = measuredFov.second
+
     val manual = CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR in caps
     private val expRange = chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
     private val isoRange = chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
