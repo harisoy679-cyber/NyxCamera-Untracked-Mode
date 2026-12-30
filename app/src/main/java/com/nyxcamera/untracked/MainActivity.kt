@@ -471,36 +471,53 @@ private fun CameraScreen() {
                         } else null
                         star.name to point
                     }
-                    // Draw constellation sticks only when both real catalogue stars are in view.
-                    com.nyxcamera.untracked.sky.SkyCatalog.constellations.forEach { constellation ->
-                        constellation.segments.forEach { (from, to) ->
-                            val a = projected[from]
-                            val b = projected[to]
-                            if (a != null && b != null) {
-                                drawLine(Color(0xFFFFD36A).copy(alpha = 0.78f), a, b, strokeWidth = 1.1.dp.toPx())
-                            }
-                        }
+                    // Draw the complete IAU set of 88 constellations from J2000 coordinates.
+                    val visibleSegments = com.nyxcamera.untracked.sky.ConstellationLines.all.mapNotNull { segment ->
+                        val (az1, alt1) = com.nyxcamera.untracked.sky.SkyCatalog.horizontal(
+                            segment.ra1Hours, segment.dec1Degrees, now, latitude, longitude)
+                        val (az2, alt2) = com.nyxcamera.untracked.sky.SkyCatalog.horizontal(
+                            segment.ra2Hours, segment.dec2Degrees, now, latitude, longitude)
+                        val da1 = ((az1 - skyAzimuth + 540.0) % 360.0) - 180.0
+                        val da2 = ((az2 - skyAzimuth + 540.0) % 360.0) - 180.0
+                        if (kotlin.math.abs(da1) <= halfAz && kotlin.math.abs(alt1 - skyAltitude) <= halfAlt &&
+                            kotlin.math.abs(da2) <= halfAz && kotlin.math.abs(alt2 - skyAltitude) <= halfAlt) {
+                            val a = Offset(size.width * (0.5 + da1 / (2.0 * halfAz)).toFloat(),
+                                size.height * (0.5 - (alt1 - skyAltitude) / (2.0 * halfAlt)).toFloat())
+                            val b = Offset(size.width * (0.5 + da2 / (2.0 * halfAz)).toFloat(),
+                                size.height * (0.5 - (alt2 - skyAltitude) / (2.0 * halfAlt)).toFloat())
+                            Triple(segment.name, a, b)
+                        } else null
                     }
-                    com.nyxcamera.untracked.sky.SkyCatalog.stars.forEach { star ->
-                        projected[star.name]?.let { point ->
-                            val radius = (3.2 - star.magnitude).coerceIn(0.8, 3.0).dp.toPx()
-                            drawCircle(Color.White.copy(alpha = 0.95f), radius, point)
-                        }
+                    visibleSegments.forEach { (_, a, b) ->
+                        drawLine(Color(0xFFFFD36A).copy(alpha = 0.72f), a, b, strokeWidth = 1.0.dp.toPx())
                     }
-                    // Labels are attached to the projected constellation stars, not screen-fixed.
-                    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    // Place one label per visible constellation, near its visible linework.
+                    val labelPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                         color = android.graphics.Color.rgb(255, 211, 106)
                         textSize = 10.dp.toPx()
                         setShadowLayer(3f, 0f, 1f, android.graphics.Color.BLACK)
                     }
                     val native = drawContext.canvas.nativeCanvas
-                    com.nyxcamera.untracked.sky.SkyCatalog.constellations.forEach { constellation ->
-                        val visible = constellation.segments.flatMap { listOf(it.first, it.second) }.distinct()
-                            .mapNotNull { projected[it] }
-                        if (visible.isNotEmpty()) {
-                            val anchor = visible.minBy { it.y }
-                            native.drawText(constellation.name, anchor.x + 5.dp.toPx(), anchor.y - 5.dp.toPx(), paint)
+                    visibleSegments.groupBy { it.first }.forEach { (rawName, segments) ->
+                        val centerX = segments.flatMap { listOf(it.second.x, it.third.x) }.average().toFloat()
+                        val topY = segments.flatMap { listOf(it.second.y, it.third.y) }.minOrNull() ?: return@forEach
+                        val displayName = when (rawName) {
+                            "Bootes" -> "Boötes"
+                            "CanesVenatici" -> "Canes Venatici"
+                            "CanisMajor" -> "Canis Major"
+                            "CanisMinor" -> "Canis Minor"
+                            "ComaBerenices" -> "Coma Berenices"
+                            "CoronaAustralis" -> "Corona Australis"
+                            "CoronaBorealis" -> "Corona Borealis"
+                            "LeoMinor" -> "Leo Minor"
+                            "PiscisAustrinus" -> "Piscis Austrinus"
+                            "TriangulumAustrale" -> "Triangulum Australe"
+                            "UrsaMajor" -> "Ursa Major"
+                            "UrsaMinor" -> "Ursa Minor"
+                            "SerpensA", "SerpensB" -> "Serpens"
+                            else -> rawName
                         }
+                        native.drawText(displayName, centerX + 4.dp.toPx(), (topY - 4.dp.toPx()).coerceAtLeast(12.dp.toPx()), labelPaint)
                     }
                 }
                 if (skyGuide) Text(
