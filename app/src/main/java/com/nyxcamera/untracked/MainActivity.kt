@@ -454,6 +454,25 @@ private fun CameraScreen() {
                         drawCircle(Color.White.copy(alpha = 0.9f), radius = 8.dp.toPx(), center = point, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
                     }
                 }
+                if (skyGuide && sensorAvailable) Canvas(Modifier.fillMaxSize()) {
+                    // Approximate fallback location; precise GPS integration is still required.
+                    val latitude = -7.6
+                    val longitude = 109.2
+                    val now = System.currentTimeMillis()
+                    val halfAz = 32.0
+                    val halfAlt = 24.0
+                    com.nyxcamera.untracked.sky.SkyCatalog.stars.forEach { star ->
+                        val (az, alt) = com.nyxcamera.untracked.sky.SkyCatalog.horizontal(star, now, latitude, longitude)
+                        val deltaAz = ((az - skyAzimuth + 540.0) % 360.0) - 180.0
+                        val deltaAlt = alt - skyAltitude
+                        if (kotlin.math.abs(deltaAz) <= halfAz && kotlin.math.abs(deltaAlt) <= halfAlt) {
+                            val x = size.width * (0.5 + deltaAz / (2.0 * halfAz)).toFloat()
+                            val y = size.height * (0.5 - deltaAlt / (2.0 * halfAlt)).toFloat()
+                            val radius = (3.2 - star.magnitude).coerceIn(0.8, 3.0).dp.toPx()
+                            drawCircle(Color.White.copy(alpha = 0.9f), radius, Offset(x, y))
+                        }
+                    }
+                }
                 if (skyGuide) Text(
                     "SKY GUIDE • AZ ${"%.0f".format(skyAzimuth)}°  ALT ${"%.0f".format(skyAltitude)}°" +
                         if (!sensorAvailable) " • SENSOR TIDAK TERSEDIA"
