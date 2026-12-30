@@ -55,15 +55,16 @@
     <path
         android:fillColor="@android:color/transparent"
         android:strokeColor="#FFC400"
-        android:strokeWidth="0.75"
+        android:strokeWidth="0.62"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
         android:pathData="
-            M73,90 V94 Q73,95 74,95 H75 Q76,95 76,94 V90
-            M78,95 V90 L81,95 V90
-            M83,90 H86 M84.5,90 V95
-            M88,95 V90 H90 Q91,90 91,91.2 Q91,92.4 90,92.4 H88 M90,92.4 L91.5,95
-            M93,95 L95,90 L97,95 M93.8,93 H96.2
-            M102,90 Q98,89.5 98,92.5 Q98,95.5 102,95
-            M104,90 V95 M104,92.5 L107,90 M104,92.5 L107,95" />
+            M79,91 V94 Q79,95 80,95 H80.5 Q81.5,95 81.5,94 V91
+            M83,95 V91 L85.5,95 V91
+            M87,91 H89.5 M88.25,91 V95
+            M91,95 V91 H92.5 Q93.5,91 93.5,92 Q93.5,93 92.5,93 H91 M92.5,93 L94,95
+            M96,95 L97.5,91 L99,95 M96.5,93.5 H98.5
+            M103,91 Q100,90.5 100,93 Q100,95.5 103,95
+            M105,91 V95 M105,91 H107 M105,93 H106.7 M105,95 H107
+            M109,91 V95 H110 Q112,95 112,93 Q112,91 110,91 Z" />
 </vector>
