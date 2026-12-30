@@ -109,6 +109,7 @@ private fun CameraScreen() {
     var countIndex by remember { mutableIntStateOf(0) }
     var interval by remember { mutableIntStateOf(1) }
     var wb by remember { mutableIntStateOf(prefs.getInt("white_balance", 5500).coerceIn(2300, 10000)) }
+    var autoWb by remember { mutableStateOf(prefs.getBoolean("white_balance_auto", true)) }
     val ring = remember { Animatable(0f) }
     var align by remember { mutableStateOf(prefs.getBoolean("star_alignment", true)) }
     var grid by remember { mutableStateOf(prefs.getBoolean("grid", true)) }
@@ -178,11 +179,11 @@ private fun CameraScreen() {
     val textColor = if (red) Color(0xFFB0261E) else Color(0xFFEDEAE3)
     val panel = Color(0xFF12141B)
 
-    LaunchedEffect(speed, iso, focus, tab, brighten, lens, wb, align, grid, timer, red, showHistogram, skyGuide, untrackedMode) {
+    LaunchedEffect(speed, iso, focus, tab, brighten, lens, wb, autoWb, align, grid, timer, red, showHistogram, skyGuide, untrackedMode) {
         prefs.edit()
             .putInt("speed_index", speed).putFloat("iso", iso).putFloat("focus", focus)
             .putString("tab", tab).putBoolean("brighten", brighten).putInt("lens", lens)
-            .putInt("white_balance", wb).putBoolean("star_alignment", align)
+            .putInt("white_balance", wb).putBoolean("white_balance_auto", autoWb).putBoolean("star_alignment", align)
             .putBoolean("grid", grid).putInt("timer_seconds", timer)
              .putBoolean("night_mode", red).putBoolean("histogram", showHistogram)
             .putBoolean("sky_guide", skyGuide).putBoolean("untracked_mode", untrackedMode)
@@ -250,6 +251,7 @@ private fun CameraScreen() {
 
     LaunchedEffect(status, speed, iso, focus, busy, wb) {
         camera?.kelvin = wb
+        camera?.autoWhiteBalance = autoWb
         if (!busy) camera?.updatePreview(speeds[speed], iso.toInt(), focus)
     }
 
@@ -561,12 +563,20 @@ private fun CameraScreen() {
 
                 if (tab == "SPEED" && current.manual) Ruler(speeds.map(::label), speed, !busy, accent, textColor) { speed = it }
                 if (tab == "ISO" && current.manual) Ruler(isos.map { "$it" }, isos.indices.minBy { kotlin.math.abs(isos[it] - iso) }, !busy, accent, textColor) { iso = isos[it].toFloat() }
-                if (tab == "WB") Ruler((23..100).map { "${it * 100}" }, wb / 100 - 23, !busy, accent, textColor) { wb = (it + 23) * 100 }
+                if (tab == "WB") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                        Text(if (autoWb) "WB OTOMATIS • NETRAL" else "WB MANUAL", color = accent, fontSize = 11.sp,
+                            modifier = Modifier.clickable(enabled = !busy) { autoWb = !autoWb })
+                    }
+                    if (!autoWb) Ruler((23..100).map { "${it * 100}" }, wb / 100 - 23, !busy, accent, textColor) {
+                        wb = (it + 23) * 100
+                    }
+                }
                 if (tab == "FOCUS" && current.minFocus > 0f) Ruler(List(41) { if (it == 0) "∞" else "%.2f".format(current.minFocus * it / 40) }, (focus / current.minFocus * 40).roundToInt(), !busy, accent, textColor) { focus = current.minFocus * it / 40 }
                 if (tab == "FOCUS" && starAssist) Text("Arahkan ke bintang terang; titik bertanda membantu menemukan bintang. Geser fokus sampai nilai ketajaman mencapai puncak.", color = textColor.copy(alpha = 0.8f), fontSize = 11.sp)
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    chip("WB", if (current.exactKelvin) "$wb" else "≈$wb", tab == "WB") { tab = "WB" }
+                    chip("WB", if (autoWb) "AUTO" else if (current.exactKelvin) "$wb" else "≈$wb", tab == "WB") { tab = "WB" }
                     chip("SPEED", if (current.manual) label(speeds[speed]) else "AUTO", tab == "SPEED") { tab = "SPEED" }
                     chip("ISO", if (current.manual) "${iso.toInt()}" else "AUTO", tab == "ISO") { tab = "ISO" }
                     chip("FOCUS", if (current.minFocus == 0f) "TETAP" else if (focus == 0f) "∞" else "%.1f".format(focus), tab == "FOCUS") { tab = "FOCUS" }
