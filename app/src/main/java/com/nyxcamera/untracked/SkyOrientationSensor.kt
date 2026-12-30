@@ -25,14 +25,17 @@ class SkyOrientationSensor(
     private var hasMagnetic = false
     private var accuracy = SensorManager.SENSOR_STATUS_UNRELIABLE
     private val rotationVector = manager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+    // This virtual sensor fuses accelerometer + magnetometer and does not need a gyroscope.
+    private val geomagneticRotationVector = manager.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
     private val accelerometer = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
     private val magnetometer = manager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
-    val available: Boolean get() = rotationVector != null || (accelerometer != null && magnetometer != null)
+    private val selectedVector = rotationVector ?: geomagneticRotationVector
+    val available: Boolean get() = selectedVector != null || (accelerometer != null && magnetometer != null)
     val usingFallback: Boolean get() = rotationVector == null
 
     fun start() {
-        if (rotationVector != null) {
-            manager.registerListener(this, rotationVector, SensorManager.SENSOR_DELAY_GAME)
+        if (selectedVector != null) {
+            manager.registerListener(this, selectedVector, SensorManager.SENSOR_DELAY_GAME)
         } else {
             accelerometer?.let { manager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
             magnetometer?.let { manager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
@@ -45,7 +48,7 @@ class SkyOrientationSensor(
 
     override fun onSensorChanged(event: SensorEvent) {
         when (event.sensor.type) {
-            Sensor.TYPE_ROTATION_VECTOR -> {
+            Sensor.TYPE_ROTATION_VECTOR, Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR -> {
                 SensorManager.getRotationMatrixFromVector(rotation, event.values)
                 publish()
             }
