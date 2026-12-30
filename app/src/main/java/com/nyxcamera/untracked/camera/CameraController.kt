@@ -527,10 +527,21 @@ class CameraController(private val context: Context, lens: Int = 0) {
 
     fun capture(seconds: Double, iso: Int, focus: Float, brighten: Boolean, onProgress: (Int, Int) -> Unit): String {
         val s = session ?: return "Kamera belum siap"
+        if (!seconds.isFinite() || seconds <= 0.0)
+            return "Durasi eksposur tidak valid"
         if (seconds > 10.0 && (!raw || !manual))
             return "Durasi panjang 60–240 detik memerlukan dukungan RAW dan kontrol manual pada kamera"
-        val segmentExposure = if (manual) minOf(maxExposure, 1.0).coerceAtLeast(0.05) else seconds / 16.0
-        var total = if (manual) ceil(seconds / segmentExposure).toInt().coerceIn(1, 600) else frames(seconds)
+
+        // Never silently clamp the requested integration time. A capped frame
+        // count would otherwise make a 240 s session save only a fraction of
+        // the selected duration on devices with short sensor exposure limits.
+        val segmentExposure = if (manual) minOf(maxExposure, 1.0) else seconds / 16.0
+        if (manual && (!segmentExposure.isFinite() || segmentExposure <= 0.0))
+            return "Batas shutter sensor tidak valid"
+        val requiredFrames = if (manual) ceil(seconds / segmentExposure).toInt() else frames(seconds)
+        if (manual && requiredFrames > 600)
+            return "Durasi \${"%.0f".format(seconds)}s memerlukan $requiredFrames subframe; batas sesi saat ini 600. Kurangi durasi atau gunakan kamera dengan shutter maksimum lebih panjang."
+        var total = requiredFrames.coerceAtLeast(1)
         stars = emptyList()
         dx = 0
         dy = 0
