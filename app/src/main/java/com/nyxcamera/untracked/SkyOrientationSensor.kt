@@ -31,16 +31,23 @@ class SkyOrientationSensor(
     private val geomagneticRotationVector = manager.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
     private val accelerometer = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
     private val magnetometer = manager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
+    @Suppress("DEPRECATION")
+    private val legacyOrientation = manager.getDefaultSensor(Sensor.TYPE_ORIENTATION)
     private val selectedVector = rotationVector ?: geomagneticRotationVector
-    val available: Boolean get() = selectedVector != null || (accelerometer != null && magnetometer != null)
+    val available: Boolean get() = selectedVector != null ||
+        (accelerometer != null && magnetometer != null) || legacyOrientation != null
     val usingFallback: Boolean get() = rotationVector == null
 
     fun start() {
         if (selectedVector != null) {
             manager.registerListener(this, selectedVector, SensorManager.SENSOR_DELAY_GAME)
+        } else if (accelerometer != null && magnetometer != null) {
+            manager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_GAME)
+            manager.registerListener(this, magnetometer, SensorManager.SENSOR_DELAY_GAME)
         } else {
-            accelerometer?.let { manager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
-            magnetometer?.let { manager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+            // Last-resort compatibility path for devices exposing only Android's
+            // deprecated fused orientation sensor.
+            legacyOrientation?.let { manager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
         }
     }
 
@@ -53,6 +60,12 @@ class SkyOrientationSensor(
             Sensor.TYPE_ROTATION_VECTOR, Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR -> {
                 SensorManager.getRotationMatrixFromVector(rotation, event.values)
                 publish()
+            }
+            @Suppress("DEPRECATION")
+            Sensor.TYPE_ORIENTATION -> {
+                var azimuth = event.values[0]
+                if (azimuth < 0f) azimuth += 360f
+                onOrientation(azimuth, event.values[1].coerceIn(-90f, 90f), accuracy)
             }
             Sensor.TYPE_ACCELEROMETER -> {
                 smooth(gravity, event.values)
