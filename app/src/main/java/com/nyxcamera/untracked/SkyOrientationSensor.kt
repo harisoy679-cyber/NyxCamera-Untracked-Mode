@@ -1,0 +1,85 @@
+package com.nyxcamera.untracked
+
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.view.Surface
+
+/**
+ * Orientation source for Sky Guide. Rotation vector is preferred when present;
+ * otherwise azimuth and pitch are derived from accelerometer + magnetometer.
+ * The fallback intentionally does not require a gyroscope.
+ */
+class SkyOrientationSensor(
+    context: Context,
+    private val onOrientation: (azimuthDegrees: Float, altitudeDegrees: Float, accuracy: Int) -> Unit
+) : SensorEventListener {
+    private val manager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+    private val rotation = FloatArray(9)
+    private val orientation = FloatArray(3)
+    private val gravity = FloatArray(3)
+    private val magnetic = FloatArray(3)
+    private var hasGravity = false
+    private var hasMagnetic = false
+    private var accuracy = SensorManager.SENSOR_STATUS_UNRELIABLE
+    private val rotationVector = manager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+    private val accelerometer = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+    private val magnetometer = manager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
+    val available: Boolean get() = rotationVector != null || (accelerometer != null && magnetometer != null)
+    val usingFallback: Boolean get() = rotationVector == null
+
+    fun start() {
+        if (rotationVector != null) {
+            manager.registerListener(this, rotationVector, SensorManager.SENSOR_DELAY_GAME)
+        } else {
+            accelerometer?.let { manager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+            magnetometer?.let { manager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+        }
+    }
+
+    fun stop() { manager.unregisterListener(this) }
+
+    override fun onAccuracyChanged(sensor: Sensor?, value: Int) { accuracy = value }
+
+    override fun onSensorChanged(event: SensorEvent) {
+        when (event.sensor.type) {
+            Sensor.TYPE_ROTATION_VECTOR -> {
+                SensorManager.getRotationMatrixFromVector(rotation, event.values)
+                publish()
+            }
+            Sensor.TYPE_ACCELEROMETER -> {
+                smooth(gravity, event.values)
+                hasGravity = true
+                calculateFallback()
+            }
+            Sensor.TYPE_MAGNETIC_FIELD -> {
+                smooth(magnetic, event.values)
+                hasMagnetic = true
+                calculateFallback()
+            }
+        }
+    }
+
+    private fun calculateFallback() {
+        if (hasGravity && hasMagnetic && SensorManager.getRotationMatrix(rotation, null, gravity, magnetic)) publish()
+    }
+
+    private fun publish() {
+        // Camera/display orientation is portrait in NyxCamera. Remap axes so
+        // azimuth represents the top edge of the phone, not its natural X axis.
+        val remapped = FloatArray(9)
+        val ok = SensorManager.remapCoordinateSystem(rotation, SensorManager.AXIS_X, SensorManager.AXIS_Z, remapped)
+        SensorManager.getOrientation(if (ok) remapped else rotation, orientation)
+        var azimuth = Math.toDegrees(orientation[0].toDouble()).toFloat()
+        if (azimuth < 0f) azimuth += 360f
+        val altitude = Math.toDegrees(orientation[1].toDouble()).toFloat().coerceIn(-90f, 90f)
+        onOrientation(azimuth, altitude, accuracy)
+    }
+
+    private fun smooth(target: FloatArray, values: FloatArray) {
+        val alpha = 0.18f
+        for (i in 0..2) target[i] = if (target[i] == 0f) values[i] else target[i] + alpha * (values[i] - target[i])
+    }
+}
