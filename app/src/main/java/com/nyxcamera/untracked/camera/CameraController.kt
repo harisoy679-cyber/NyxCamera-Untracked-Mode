@@ -19,6 +19,9 @@ import java.nio.ByteOrder
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.roundToInt
 
 @SuppressLint("MissingPermission")
 class CameraController(private val context: Context, lens: Int = 0) {
@@ -56,6 +59,7 @@ class CameraController(private val context: Context, lens: Int = 0) {
     private var stars = listOf<Pair<Int, Int>>()
     private var dx = 0
     private var dy = 0
+    private var rotationRadians = 0.0
     private val chars = manager.getCameraCharacteristics(id)
     private val caps = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: intArrayOf()
     private val postProcessing = CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_POST_PROCESSING in caps
@@ -495,10 +499,11 @@ class CameraController(private val context: Context, lens: Int = 0) {
         if (seconds > 10.0 && (!raw || !manual))
             return "Durasi panjang 60–240 detik memerlukan dukungan RAW dan kontrol manual pada kamera"
         val segmentExposure = if (manual) minOf(maxExposure, 1.0).coerceAtLeast(0.05) else seconds / 16.0
-        var total = if (raw && manual) ceil(seconds / segmentExposure).toInt().coerceIn(1, 600) else frames(seconds)
+        var total = if (manual) ceil(seconds / segmentExposure).toInt().coerceIn(1, 600) else frames(seconds)
         stars = emptyList()
         dx = 0
         dy = 0
+        rotationRadians = 0.0
         var sum: IntArray? = null
         var w = 0
         var h = 0
@@ -619,11 +624,18 @@ class CameraController(private val context: Context, lens: Int = 0) {
                         // dan CameraCharacteristics untuk setiap sampel RAW (jutaan kali).
                         val maxOffset = data.limit() - 2
                         for (y in 0 until h) {
-                            val sourceY = if (y + dy in 0 until h) y + dy else y
-                            val sourceRow = base + sourceY * rowStride
+                            val centerX = (w - 1) / 2.0
+                            val centerY = (h - 1) / 2.0
+                            val cosR = cos(rotationRadians)
+                            val sinR = sin(rotationRadians)
                             val targetRow = y * w
                             for (x in 0 until w) {
-                                val sourceX = if (x + dx in 0 until w) x + dx else x
+                                val rx = x - centerX
+                                val ry = y - centerY
+                                val sourceX = (centerX + rx * cosR - ry * sinR + dx).roundToInt()
+                                val sourceY = (centerY + rx * sinR + ry * cosR + dy).roundToInt()
+                                if (sourceX !in 0 until w || sourceY !in 0 until h) continue
+                                val sourceRow = base + sourceY * rowStride
                                 val offset = sourceRow + sourceX * pixelStride
                                 if (offset < base || offset > maxOffset)
                                     throw IllegalStateException("Buffer RAW tidak lengkap")
@@ -687,16 +699,42 @@ class CameraController(private val context: Context, lens: Int = 0) {
 
     private fun track(w: Int, h: Int, px: (Int, Int) -> Int) {
         if (stars.size < 10) return
-        var best = -1L
-        var bx = dx
-        var by = dy
-        for (oy in dy - 8..dy + 8 step 2) for (ox in dx - 8..dx + 8 step 2) {
-            var score = 0L
-            for ((x, y) in stars) if (x + ox in 0 until w - 1 && y + oy in 0 until h - 1) score += block(x + ox, y + oy, px)
-            if (score > best) { best = score; bx = ox; by = oy }
+        val cx = (w - 1) / 2.0
+        val cy = (h - 1) / 2.0
+        var best = Long.MIN_VALUE
+        var bestX = dx
+        var bestY = dy
+        var bestAngle = rotationRadians
+        // Search small field rotation as well as translation. This corrects the
+        // dominant rotation caused by handheld drift / untracked sky motion.
+        for (step in -6..6) {
+            val angle = step * Math.PI / 180.0 + rotationRadians
+            val c = cos(angle)
+            val s = sin(angle)
+            for (oy in -10..10 step 2) for (ox in -10..10 step 2) {
+                var score = 0L
+                var used = 0
+                for ((sx, sy) in stars) {
+                    val rx = sx - cx
+                    val ry = sy - cy
+                    val x = (cx + rx * c - ry * s + ox).roundToInt()
+                    val y = (cy + rx * s + ry * c + oy).roundToInt()
+                    if (x in 1 until w - 2 && y in 1 until h - 2) {
+                        score += block(x, y, px).toLong()
+                        used++
+                    }
+                }
+                if (used >= stars.size / 2 && score > best) {
+                    best = score
+                    bestX = ox
+                    bestY = oy
+                    bestAngle = angle
+                }
+            }
         }
-        dx = bx
-        dy = by
+        dx = bestX
+        dy = bestY
+        rotationRadians = bestAngle
     }
 
     private fun saveDng(sum: IntArray, w: Int, h: Int, n: Int, brighten: Boolean, result: TotalCaptureResult): String {
