@@ -494,7 +494,8 @@ class CameraController(private val context: Context, lens: Int = 0) {
         val s = session ?: return "Kamera belum siap"
         if (seconds > 10.0 && (!raw || !manual))
             return "Durasi panjang 60–240 detik memerlukan dukungan RAW dan kontrol manual pada kamera"
-        var total = if (raw && manual) ceil(seconds / 1.0).toInt().coerceIn(1, 240) else frames(seconds)
+        val segmentExposure = if (manual) minOf(maxExposure, 1.0).coerceAtLeast(0.05) else seconds / 16.0
+        var total = if (raw && manual) ceil(seconds / segmentExposure).toInt().coerceIn(1, 600) else frames(seconds)
         stars = emptyList()
         dx = 0
         dy = 0
@@ -510,7 +511,7 @@ class CameraController(private val context: Context, lens: Int = 0) {
             while (true) (images.poll() ?: break).close()
             val request = device!!.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                 addTarget(reader!!.surface)
-                apply((seconds / total * 1e9).toLong(), iso, focus)
+                apply((seconds / total * 1e9).toLong().coerceAtMost((maxExposure * 1e9).toLong()), iso, focus)
             }.build()
             fun shot(req: CaptureRequest, wait: Long): Pair<Image, TotalCaptureResult>? {
                 val results = LinkedBlockingQueue<TotalCaptureResult>()
