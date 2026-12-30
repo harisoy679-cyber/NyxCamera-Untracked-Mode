@@ -707,8 +707,8 @@ class CameraController(private val context: Context, lens: Int = 0) {
         var bestAngle = rotationRadians
         // Search small field rotation as well as translation. This corrects the
         // dominant rotation caused by handheld drift / untracked sky motion.
-        for (step in -6..6) {
-            val angle = step * Math.PI / 180.0 + rotationRadians
+        for (step in -12..12) {
+            val angle = step * Math.PI / 180.0
             val c = cos(angle)
             val s = sin(angle)
             for (oy in -10..10 step 2) for (ox in -10..10 step 2) {
