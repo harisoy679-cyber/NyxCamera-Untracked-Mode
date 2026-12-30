@@ -37,17 +37,27 @@ class SkyOrientationSensor(
     val available: Boolean get() = selectedVector != null ||
         (accelerometer != null && magnetometer != null) || legacyOrientation != null
     val usingFallback: Boolean get() = rotationVector == null
+    val diagnostic: String get() = buildList {
+        add(if (rotationVector != null) "ROT" else "NO-ROT")
+        add(if (geomagneticRotationVector != null) "GEO" else "NO-GEO")
+        add(if (accelerometer != null) "ACC" else "NO-ACC")
+        add(if (magnetometer != null) "MAG" else "NO-MAG")
+        add(if (legacyOrientation != null) "ORI" else "NO-ORI")
+    }.joinToString(" ")
 
-    fun start() {
+    fun start(): Boolean {
         if (selectedVector != null) {
-            manager.registerListener(this, selectedVector, SensorManager.SENSOR_DELAY_GAME)
+            return manager.registerListener(this, selectedVector, SensorManager.SENSOR_DELAY_GAME)
         } else if (accelerometer != null && magnetometer != null) {
-            manager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_GAME)
-            manager.registerListener(this, magnetometer, SensorManager.SENSOR_DELAY_GAME)
+            val a = manager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_GAME)
+            val m = manager.registerListener(this, magnetometer, SensorManager.SENSOR_DELAY_GAME)
+            return a && m
         } else {
             // Last-resort compatibility path for devices exposing only Android's
             // deprecated fused orientation sensor.
-            legacyOrientation?.let { manager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+            return legacyOrientation?.let {
+                manager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+            } ?: false
         }
     }
 
