@@ -589,8 +589,12 @@ private fun CameraScreen() {
                     val latitude = skyLatitude!!
                     val longitude = skyLongitude!!
                     val now = System.currentTimeMillis()
-                    val halfAz = 32.0
-                    val halfAlt = 24.0
+                    // Use the active lens' optical FOV; retain a clearly approximate
+                    // fallback only when camera metadata is unavailable.
+                    val halfAz = ((camera?.horizontalFieldOfViewDegrees ?: 64.0) / 2.0)
+                        .coerceIn(8.0, 75.0)
+                    val halfAlt = ((camera?.verticalFieldOfViewDegrees ?: 48.0) / 2.0)
+                        .coerceIn(8.0, 75.0)
                     val opticalCenterAz = ((skyAzimuth + opticalAzOffset + 360f) % 360f)
                     val opticalCenterAlt = (skyAltitude + opticalAltOffset).coerceIn(-90f, 90f)
                     val projected = com.nyxcamera.untracked.sky.SkyCatalog.stars.associate { star ->
