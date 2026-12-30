@@ -492,7 +492,9 @@ class CameraController(private val context: Context, lens: Int = 0) {
 
     fun capture(seconds: Double, iso: Int, focus: Float, brighten: Boolean, onProgress: (Int, Int) -> Unit): String {
         val s = session ?: return "Kamera belum siap"
-        var total = if (raw && manual) ceil(seconds / 1.0).toInt().coerceIn(1, 10) else frames(seconds)
+        if (seconds > 10.0 && (!raw || !manual))
+            return "Durasi panjang 60–240 detik memerlukan dukungan RAW dan kontrol manual pada kamera"
+        var total = if (raw && manual) ceil(seconds / 1.0).toInt().coerceIn(1, 240) else frames(seconds)
         stars = emptyList()
         dx = 0
         dy = 0
