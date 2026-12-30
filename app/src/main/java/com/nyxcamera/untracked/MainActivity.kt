@@ -120,6 +120,11 @@ private fun CameraScreen() {
     var showHistogram by remember { mutableStateOf(prefs.getBoolean("histogram", true)) }
     var skyGuide by remember { mutableStateOf(prefs.getBoolean("sky_guide", false)) }
     var untrackedMode by remember { mutableStateOf(prefs.getBoolean("untracked_mode", false)) }
+    var skyAzimuth by remember { mutableFloatStateOf(0f) }
+    var skyAltitude by remember { mutableFloatStateOf(0f) }
+    var sensorAccuracy by remember { mutableIntStateOf(android.hardware.SensorManager.SENSOR_STATUS_UNRELIABLE) }
+    var sensorFallback by remember { mutableStateOf(false) }
+    var sensorAvailable by remember { mutableStateOf(false) }
     var starAssist by remember { mutableStateOf(prefs.getBoolean("star_focus_assist", false)) }
     var starPoints by remember { mutableStateOf(emptyList<Pair<Float, Float>>()) }
     var focusSharpness by remember { mutableIntStateOf(0) }
@@ -127,6 +132,23 @@ private fun CameraScreen() {
     var busy by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
+
+    DisposableEffect(skyGuide, context) {
+        if (!skyGuide) {
+            sensorAvailable = false
+            onDispose { }
+        } else {
+            val sensor = SkyOrientationSensor(context) { azimuth, altitude, accuracy ->
+                skyAzimuth = azimuth
+                skyAltitude = altitude
+                sensorAccuracy = accuracy
+            }
+            sensorAvailable = sensor.available
+            sensorFallback = sensor.usingFallback
+            sensor.start()
+            onDispose { sensor.stop() }
+        }
+    }
     // Perbarui layar setelah penyimpanan di latar belakang selesai.
     SideEffect {
         val saving = camera
@@ -432,6 +454,15 @@ private fun CameraScreen() {
                         drawCircle(Color.White.copy(alpha = 0.9f), radius = 8.dp.toPx(), center = point, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
                     }
                 }
+                if (skyGuide) Text(
+                    "SKY GUIDE • AZ ${"%.0f".format(skyAzimuth)}°  ALT ${"%.0f".format(skyAltitude)}°" +
+                        if (!sensorAvailable) " • SENSOR TIDAK TERSEDIA"
+                        else if (sensorAccuracy == android.hardware.SensorManager.SENSOR_STATUS_UNRELIABLE) " • KOMPAS PERLU KALIBRASI"
+                        else if (sensorFallback) " • SENSOR TANPA GYRO" else "",
+                    color = accent, fontSize = 10.sp,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp)
+                        .background(Color(0xCC000000), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 5.dp)
+                )
                 if (starAssist) Text(
                     "STAR FOCUS  •  KETAJAMAN $focusSharpness",
                     color = accent, fontSize = 10.sp,
