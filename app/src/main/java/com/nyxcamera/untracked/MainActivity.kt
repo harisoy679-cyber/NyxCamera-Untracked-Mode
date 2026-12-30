@@ -603,6 +603,25 @@ private fun CameraScreen() {
                         } else null
                         star.name to point
                     }
+                    // Draw catalog stars as actual points; brighter stars receive larger markers.
+                    val starPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                        color = android.graphics.Color.WHITE
+                        textSize = 9.dp.toPx()
+                        setShadowLayer(3f, 0f, 0f, android.graphics.Color.BLACK)
+                    }
+                    projected.forEach { (name, point) ->
+                        if (point != null) {
+                            val star = com.nyxcamera.untracked.sky.SkyCatalog.stars.firstOrNull { it.name == name }
+                            val magnitude = star?.magnitude ?: 2.5
+                            val radius = (3.2f - magnitude.toFloat() * 0.65f).coerceIn(0.9f, 3.2f).dp.toPx()
+                            drawCircle(Color.White, radius = radius, center = point)
+                            if (magnitude <= 1.5) {
+                                drawContext.canvas.nativeCanvas.drawText(
+                                    name, point.x + 5.dp.toPx(), point.y - 4.dp.toPx(), starPaint
+                                )
+                            }
+                        }
+                    }
                     // Draw the complete IAU set of 88 constellations from J2000 coordinates.
                     val visibleSegments = com.nyxcamera.untracked.sky.ConstellationLines.all.mapNotNull { segment ->
                         val (az1, alt1) = com.nyxcamera.untracked.sky.SkyCatalog.horizontal(
