@@ -5,6 +5,7 @@ import java.util.TimeZone
 import kotlin.math.*
 
 data class SkyPoint(val name: String, val raHours: Double, val decDegrees: Double, val magnitude: Double)
+data class SkyConstellation(val name: String, val segments: List<Pair<String, String>>)
 
 object SkyCatalog {
     // Bright-star navigation subset; J2000 coordinates, suitable for an initial
@@ -24,7 +25,51 @@ object SkyCatalog {
         SkyPoint("Alnitak",5.6793,-1.9426,1.74), SkyPoint("Mintaka",5.5334,-0.2991,2.23),
         SkyPoint("Polaris",2.5303,89.2641,1.98), SkyPoint("Dubhe",11.0621,61.7508,1.79),
         SkyPoint("Merak",11.0307,56.3824,2.37), SkyPoint("Mizar",13.3987,54.9254,2.23),
-        SkyPoint("Alioth",12.9005,55.9598,1.76), SkyPoint("Alkaid",13.7923,49.3133,1.86)
+        SkyPoint("Alioth",12.9005,55.9598,1.76), SkyPoint("Alkaid",13.7923,49.3133,1.86),
+        SkyPoint("Saiph",5.7959,-9.6696,2.06), SkyPoint("Meissa",5.5856,9.9342,3.39),
+        SkyPoint("Phecda",11.8972,53.6948,2.44), SkyPoint("Megrez",12.2571,57.0326,3.31),
+        SkyPoint("Alioth",12.9005,55.9598,1.76), SkyPoint("Sadr",20.3705,40.2567,2.23),
+        SkyPoint("Gienah",20.7702,33.9703,2.46), SkyPoint("Albireo",19.512,27.9597,3.05),
+        SkyPoint("Caph",0.1529,59.1498,2.27), SkyPoint("Schedar",0.6751,56.5373,2.24),
+        SkyPoint("Gamma Cas",0.9451,60.7167,2.47), SkyPoint("Ruchbah",1.4303,60.2353,2.68),
+        SkyPoint("Segin",1.9066,63.67,3.35), SkyPoint("Gacrux",12.5194,-57.1132,1.63), SkyPoint("Mimosa",12.7953,-59.6888,1.25),
+        SkyPoint("Dschubba",16.0056,-22.6217,2.32), SkyPoint("Shaula",17.5601,-37.1038,1.62),
+        SkyPoint("Sargas",17.6219,-42.9978,1.86), SkyPoint("Denebola",11.8177,14.5721,2.14),
+        SkyPoint("Chertan",11.2373,15.4296,3.34), SkyPoint("Zosma",11.2351,20.5237,2.56)
+    )
+
+    // Stick-figure segments use catalogue star names; no decorative fixed artwork.
+    val constellations = listOf(
+        SkyConstellation("Orion", listOf(
+            "Betelgeuse" to "Bellatrix", "Bellatrix" to "Mintaka",
+            "Mintaka" to "Alnilam", "Alnilam" to "Alnitak",
+            "Alnitak" to "Saiph", "Saiph" to "Rigel",
+            "Rigel" to "Mintaka", "Betelgeuse" to "Alnitak",
+            "Betelgeuse" to "Meissa"
+        )),
+        SkyConstellation("Ursa Major", listOf(
+            "Dubhe" to "Merak", "Merak" to "Phecda", "Phecda" to "Megrez",
+            "Megrez" to "Alioth", "Alioth" to "Mizar", "Mizar" to "Alkaid",
+            "Megrez" to "Dubhe"
+        )),
+        SkyConstellation("Crux", listOf(
+            "Acrux" to "Gacrux", "Gacrux" to "Mimosa", "Mimosa" to "Acrux",
+            "Gacrux" to "Hadar"
+        )),
+        SkyConstellation("Cygnus", listOf(
+            "Deneb" to "Sadr", "Sadr" to "Albireo", "Sadr" to "Gienah"
+        )),
+        SkyConstellation("Cassiopeia", listOf(
+            "Caph" to "Schedar", "Schedar" to "Gamma Cas",
+            "Gamma Cas" to "Ruchbah", "Ruchbah" to "Segin"
+        )),
+        SkyConstellation("Scorpius", listOf(
+            "Antares" to "Dschubba", "Dschubba" to "Shaula", "Shaula" to "Sargas"
+        )),
+        SkyConstellation("Leo", listOf(
+            "Regulus" to "Denebola", "Denebola" to "Zosma",
+            "Zosma" to "Chertan", "Chertan" to "Regulus"
+        ))
     )
 
     fun siderealDegrees(epochMillis: Long, longitudeDegrees: Double): Double {
