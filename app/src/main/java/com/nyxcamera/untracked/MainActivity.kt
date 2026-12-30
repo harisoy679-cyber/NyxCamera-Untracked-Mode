@@ -148,7 +148,7 @@ private fun UntrackedScreen() {
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text("FORMAT", color = MutedText, fontSize = 9.sp, letterSpacing = 1.sp)
-                Text(if (controller?.raw == true) "DNG / RAW" else "RAW TIDAK TERSEDIA", color = MainText, fontSize = 11.sp)
+                Text(when { controller?.raw != true -> "RAW TIDAK TERSEDIA"; controller?.manual != true -> "MANUAL TIDAK DIDUKUNG"; else -> "DNG / RAW" }, color = MainText, fontSize = 11.sp)
             }
         }
 
@@ -174,7 +174,7 @@ private fun UntrackedScreen() {
 
         Spacer(Modifier.height(10.dp))
         Button(
-            enabled = !busy && controller != null && controller?.raw == true,
+            enabled = !busy && controller?.raw == true && controller?.manual == true,
             onClick = {
                 val cam = controller ?: return@Button
                 busy = true
