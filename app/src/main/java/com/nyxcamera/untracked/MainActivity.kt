@@ -498,7 +498,7 @@ private fun CameraScreen() {
                         setShadowLayer(3f, 0f, 1f, android.graphics.Color.BLACK)
                     }
                     val native = drawContext.canvas.nativeCanvas
-                    visibleSegments.groupBy { it.first }.forEach { (rawName, segments) ->
+                    visibleSegments.groupBy { if (it.first == "SerpensA" || it.first == "SerpensB") "Serpens" else it.first }.forEach { (rawName, segments) ->
                         val centerX = segments.flatMap { listOf(it.second.x, it.third.x) }.average().toFloat()
                         val topY = segments.flatMap { listOf(it.second.y, it.third.y) }.minOrNull() ?: return@forEach
                         val displayName = when (rawName) {
