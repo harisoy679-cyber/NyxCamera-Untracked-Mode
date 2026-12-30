@@ -461,15 +461,45 @@ private fun CameraScreen() {
                     val now = System.currentTimeMillis()
                     val halfAz = 32.0
                     val halfAlt = 24.0
-                    com.nyxcamera.untracked.sky.SkyCatalog.stars.forEach { star ->
+                    val projected = com.nyxcamera.untracked.sky.SkyCatalog.stars.associate { star ->
                         val (az, alt) = com.nyxcamera.untracked.sky.SkyCatalog.horizontal(star, now, latitude, longitude)
                         val deltaAz = ((az - skyAzimuth + 540.0) % 360.0) - 180.0
                         val deltaAlt = alt - skyAltitude
-                        if (kotlin.math.abs(deltaAz) <= halfAz && kotlin.math.abs(deltaAlt) <= halfAlt) {
-                            val x = size.width * (0.5 + deltaAz / (2.0 * halfAz)).toFloat()
-                            val y = size.height * (0.5 - deltaAlt / (2.0 * halfAlt)).toFloat()
+                        val point = if (kotlin.math.abs(deltaAz) <= halfAz && kotlin.math.abs(deltaAlt) <= halfAlt) {
+                            Offset(size.width * (0.5 + deltaAz / (2.0 * halfAz)).toFloat(),
+                                size.height * (0.5 - deltaAlt / (2.0 * halfAlt)).toFloat())
+                        } else null
+                        star.name to point
+                    }
+                    // Draw constellation sticks only when both real catalogue stars are in view.
+                    com.nyxcamera.untracked.sky.SkyCatalog.constellations.forEach { constellation ->
+                        constellation.segments.forEach { (from, to) ->
+                            val a = projected[from]
+                            val b = projected[to]
+                            if (a != null && b != null) {
+                                drawLine(Color(0xFFFFD36A).copy(alpha = 0.78f), a, b, strokeWidth = 1.1.dp.toPx())
+                            }
+                        }
+                    }
+                    com.nyxcamera.untracked.sky.SkyCatalog.stars.forEach { star ->
+                        projected[star.name]?.let { point ->
                             val radius = (3.2 - star.magnitude).coerceIn(0.8, 3.0).dp.toPx()
-                            drawCircle(Color.White.copy(alpha = 0.9f), radius, Offset(x, y))
+                            drawCircle(Color.White.copy(alpha = 0.95f), radius, point)
+                        }
+                    }
+                    // Labels are attached to the projected constellation stars, not screen-fixed.
+                    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                        color = android.graphics.Color.rgb(255, 211, 106)
+                        textSize = 10.dp.toPx()
+                        setShadowLayer(3f, 0f, 1f, android.graphics.Color.BLACK)
+                    }
+                    val native = drawContext.canvas.nativeCanvas
+                    com.nyxcamera.untracked.sky.SkyCatalog.constellations.forEach { constellation ->
+                        val visible = constellation.segments.flatMap { listOf(it.first, it.second) }.distinct()
+                            .mapNotNull { projected[it] }
+                        if (visible.isNotEmpty()) {
+                            val anchor = visible.minBy { it.y }
+                            native.drawText(constellation.name, anchor.x + 5.dp.toPx(), anchor.y - 5.dp.toPx(), paint)
                         }
                     }
                 }
