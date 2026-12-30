@@ -131,6 +131,7 @@ private fun CameraScreen() {
     var sensorAccuracy by remember { mutableIntStateOf(android.hardware.SensorManager.SENSOR_STATUS_UNRELIABLE) }
     var sensorFallback by remember { mutableStateOf(false) }
     var sensorAvailable by remember { mutableStateOf(false) }
+    var sensorDiagnostic by remember { mutableStateOf("MEMERIKSA SENSOR") }
     var locationPermissionGranted by remember { mutableStateOf(
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -216,7 +217,9 @@ private fun CameraScreen() {
             }
             sensorAvailable = sensor.available
             sensorFallback = sensor.usingFallback
-            sensor.start()
+            sensorDiagnostic = sensor.diagnostic
+            val registered = sensor.start()
+            if (!registered) sensorAvailable = false
             onDispose { sensor.stop() }
         }
     }
@@ -683,7 +686,7 @@ private fun CameraScreen() {
                 }
                 if (skyGuide) Text(
                     "SKY GUIDE • AZ ${"%.0f".format(skyAzimuth)}°  ALT ${"%.0f".format(skyAltitude)}°" +
-                        if (!sensorAvailable) " • SENSOR TIDAK TERSEDIA"
+                        if (!sensorAvailable) " • SENSOR TIDAK TERSEDIA ($sensorDiagnostic)"
                         else if (!locationPermissionGranted) " • IZINKAN LOKASI"
                         else if (skyLatitude == null || skyLongitude == null) " • MENUNGGU GPS"
                         else if (sensorAccuracy == android.hardware.SensorManager.SENSOR_STATUS_UNRELIABLE) " • KOMPAS PERLU KALIBRASI"
