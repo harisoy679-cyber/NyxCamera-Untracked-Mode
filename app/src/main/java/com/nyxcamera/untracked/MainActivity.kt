@@ -556,8 +556,10 @@ private fun CameraScreen() {
                                         ring.animateTo(1f, tween((speeds[speed] * 1000).toInt().coerceAtLeast(300), easing = LinearEasing))
                                     }
                                     val result = withContext(Dispatchers.IO) {
-                                        if (current.canSnap(speeds[speed])) current.snap(speeds[speed], iso.toInt(), focus)
-                                        else current.capture(speeds[speed], iso.toInt(), focus, brighten) { frame, frames ->
+                                        if (!untrackedMode) {
+                                            if (speeds[speed] <= current.maxExposure) current.snap(speeds[speed], iso.toInt(), focus)
+                                            else "Shutter melebihi batas sensor. Aktifkan Untracked Mode untuk stacking."
+                                        } else current.capture(speeds[speed], iso.toInt(), focus, brighten) { frame, frames ->
                                             Handler(Looper.getMainLooper()).post { if (running) status = "$label • frame $frame/$frames" }
                                         }
                                     }
