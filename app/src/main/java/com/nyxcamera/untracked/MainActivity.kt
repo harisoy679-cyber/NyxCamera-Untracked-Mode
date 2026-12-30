@@ -62,7 +62,6 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun UntrackedScreen() {
-    val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var controller by remember { mutableStateOf<CameraController?>(null) }
     var status by remember { mutableStateOf("Menyiapkan kamera…") }
@@ -99,7 +98,7 @@ private fun UntrackedScreen() {
         }
 
         Box(
-            Modifier.fillMaxWidth().weight(1f).background(Color.Black, RoundedCornerShape(8.dp))
+            Modifier.fillMaxWidth().aspectRatio(4f / 3f).background(Color.Black, RoundedCornerShape(8.dp))
                 .border(1.dp, Color(0xFF292B30), RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center
         ) {
@@ -184,7 +183,7 @@ private fun UntrackedScreen() {
                 scope.launch {
                     val message = withContext(Dispatchers.IO) {
                         cam.capture(10.0, iso.toInt(), focus, true) { frame, total ->
-                            progress = "FRAME $frame / $total"
+                            scope.launch { progress = "FRAME $frame / $total" }
                         }
                     }
                     result = message
@@ -202,7 +201,7 @@ private fun UntrackedScreen() {
         Text(
             when {
                 result.isNotBlank() -> result
-                status == "Siap" -> "SIAP • ${status}"
+                status == "Siap" -> "SIAP • KAMERA RAW AKTIF"
                 else -> status
             },
             color = if (result.startsWith("Gagal")) Color(0xFFFF7777) else MutedText,
