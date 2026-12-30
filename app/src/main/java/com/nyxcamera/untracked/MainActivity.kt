@@ -118,6 +118,7 @@ private fun CameraScreen() {
     var timer by remember { mutableIntStateOf(prefs.getInt("timer_seconds", 2).let { if (it in listOf(0, 2, 5, 10)) it else 2 }) }
     var settings by remember { mutableStateOf(false) }
     var showHistogram by remember { mutableStateOf(prefs.getBoolean("histogram", true)) }
+    var skyGuide by remember { mutableStateOf(prefs.getBoolean("sky_guide", false)) }
     var starAssist by remember { mutableStateOf(prefs.getBoolean("star_focus_assist", false)) }
     var starPoints by remember { mutableStateOf(emptyList<Pair<Float, Float>>()) }
     var focusSharpness by remember { mutableIntStateOf(0) }
@@ -153,13 +154,14 @@ private fun CameraScreen() {
     val textColor = if (red) Color(0xFFB0261E) else Color(0xFFEDEAE3)
     val panel = Color(0xFF12141B)
 
-    LaunchedEffect(speed, iso, focus, tab, brighten, lens, wb, align, grid, timer, red, showHistogram) {
+    LaunchedEffect(speed, iso, focus, tab, brighten, lens, wb, align, grid, timer, red, showHistogram, skyGuide) {
         prefs.edit()
             .putInt("speed_index", speed).putFloat("iso", iso).putFloat("focus", focus)
             .putString("tab", tab).putBoolean("brighten", brighten).putInt("lens", lens)
             .putInt("white_balance", wb).putBoolean("star_alignment", align)
             .putBoolean("grid", grid).putInt("timer_seconds", timer)
-            .putBoolean("night_mode", red).putBoolean("histogram", showHistogram)
+             .putBoolean("night_mode", red).putBoolean("histogram", showHistogram)
+            .putBoolean("sky_guide", skyGuide)
             .putBoolean("star_focus_assist", starAssist).apply()
     }
 
@@ -367,6 +369,7 @@ private fun CameraScreen() {
                 section("TAMPILAN")
                 item("Grid 3×3", "Garis bantu komposisi", onOff(grid)) { grid = !grid }
                 item("Histogram", "Sebaran terang gelap dari live view", onOff(showHistogram)) { showHistogram = !showHistogram }
+                item("Sky Guide", "Peta bintang dan objek langit di atas Live Preview", onOff(skyGuide)) { skyGuide = !skyGuide }
                 item("Bantuan fokus bintang", "Tandai titik cahaya dan ukur ketajaman live view", onOff(starAssist)) { starAssist = !starAssist }
                 item("Mode malam", "Warna merah agar mata tetap beradaptasi gelap", onOff(red)) { red = !red }
 
