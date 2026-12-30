@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -25,20 +26,34 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val Gold = Color(0xFFE4B84B)
-private val Bg = Color(0xFF090B10)
+private val Accent = Color(0xFFFFC627)
+private val Background = Color(0xFF050505)
+private val Panel = Color(0xFF12141B)
+private val MainText = Color(0xFFEDEAE3)
+private val MutedText = Color(0xFF96989D)
 
 class MainActivity : ComponentActivity() {
     private var granted by mutableStateOf(false)
-    private val ask = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+    private val ask = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        granted = it
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         granted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         if (!granted) ask.launch(Manifest.permission.CAMERA)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Gold, background = Bg, surface = Color(0xFF171A22))) {
-                if (granted) UntrackedScreen() else Box(Modifier.fillMaxSize().background(Bg), Alignment.Center) {
-                    Button(onClick = { ask.launch(Manifest.permission.CAMERA) }) { Text("Izinkan kamera") }
+            MaterialTheme(colorScheme = darkColorScheme(
+                primary = Accent,
+                onPrimary = Color.Black,
+                background = Background,
+                surface = Panel
+            )) {
+                if (granted) UntrackedScreen()
+                else Box(Modifier.fillMaxSize().background(Background), contentAlignment = Alignment.Center) {
+                    Button(onClick = { ask.launch(Manifest.permission.CAMERA) }) {
+                        Text("IZINKAN KAMERA")
+                    }
                 }
             }
         }
@@ -50,7 +65,6 @@ private fun UntrackedScreen() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var controller by remember { mutableStateOf<CameraController?>(null) }
-    var texture by remember { mutableStateOf<TextureView?>(null) }
     var status by remember { mutableStateOf("Menyiapkan kamera…") }
     var iso by remember { mutableFloatStateOf(800f) }
     var focus by remember { mutableFloatStateOf(0f) }
@@ -59,58 +73,118 @@ private fun UntrackedScreen() {
     var result by remember { mutableStateOf("") }
 
     DisposableEffect(Unit) {
-        onDispose { controller?.close(); controller = null }
+        onDispose {
+            controller?.close()
+            controller = null
+        }
     }
-    Column(Modifier.fillMaxSize().background(Bg).padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("NYXCAMERA", color = Color.White, fontSize = 21.sp)
-        Text("UNTRACKED MODE", color = Gold, fontSize = 12.sp, letterSpacing = 3.sp)
-        Spacer(Modifier.height(12.dp))
-        AndroidView(
-            factory = { ctx ->
-                TextureView(ctx).also { view ->
-                    texture = view
-                    view.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                        override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-                            try {
-                                val cam = CameraController(ctx)
-                                controller = cam
-                                cam.align = true
-                                cam.open(surface) { msg -> status = msg }
-                            } catch (e: Exception) { status = "Kamera gagal: ${e.message}" }
+
+    Column(
+        Modifier.fillMaxSize().background(Background).systemBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text("NYXCAMERA", color = MainText, fontSize = 19.sp, letterSpacing = 1.5.sp)
+                Text("UNTRACKED MODE", color = Accent, fontSize = 10.sp, letterSpacing = 2.5.sp)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text("ASTROPHOTO", color = MutedText, fontSize = 9.sp, letterSpacing = 1.4.sp)
+                Text("RAW SESSION", color = Accent, fontSize = 11.sp)
+            }
+        }
+
+        Box(
+            Modifier.fillMaxWidth().weight(1f).background(Color.Black, RoundedCornerShape(8.dp))
+                .border(1.dp, Color(0xFF292B30), RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    TextureView(ctx).also { view ->
+                        view.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                            override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+                                try {
+                                    val cam = CameraController(ctx)
+                                    controller = cam
+                                    cam.align = true
+                                    cam.open(surface) { message -> status = message }
+                                } catch (e: Exception) {
+                                    status = "Kamera gagal: ${e.message}"
+                                }
+                            }
+                            override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) = Unit
+                            override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                                controller?.close()
+                                controller = null
+                                return true
+                            }
+                            override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
                         }
-                        override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, w: Int, h: Int) {}
-                        override fun onSurfaceTextureDestroyed(s: SurfaceTexture): Boolean {
-                            controller?.close(); controller = null
-                            return true
-                        }
-                        override fun onSurfaceTextureUpdated(s: SurfaceTexture) {}
                     }
-                }
-            },
-            modifier = Modifier.fillMaxWidth().weight(1f).background(Color.Black),
-            update = {}
-        )
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+            Text(
+                "LIVE VIEW  •  4:3",
+                Modifier.align(Alignment.TopStart).padding(8.dp)
+                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(4.dp)).padding(horizontal = 7.dp, vertical = 4.dp),
+                color = Color.White.copy(alpha = 0.75f), fontSize = 9.sp, letterSpacing = 1.sp
+            )
+        }
+
         Spacer(Modifier.height(10.dp))
-        Text("Sesi tetap: 10 detik maksimum", color = Gold, fontSize = 14.sp)
-        Text("RAW/DNG: ${if (controller?.raw == true) "tersedia" else "tidak didukung"}  •  ISO ${iso.toInt()}", color = Color.LightGray, fontSize = 12.sp)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("ISO", color = Color.White, modifier = Modifier.width(40.dp))
-            Slider(value = iso, onValueChange = { iso = it }, valueRange = (controller?.minIso ?: 100).toFloat()..(controller?.maxIso ?: 3200).toFloat(), modifier = Modifier.weight(1f))
+        Row(
+            Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text("MODE PEMOTRETAN", color = MutedText, fontSize = 9.sp, letterSpacing = 1.sp)
+                Text("UNTRACKED • 10 DETIK", color = Accent, fontSize = 13.sp)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text("FORMAT", color = MutedText, fontSize = 9.sp, letterSpacing = 1.sp)
+                Text(if (controller?.raw == true) "DNG / RAW" else "RAW TIDAK TERSEDIA", color = MainText, fontSize = 11.sp)
+            }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Fokus", color = Color.White, modifier = Modifier.width(40.dp))
-            Slider(value = focus, onValueChange = { focus = it }, valueRange = 0f..(controller?.minFocus ?: 0f).coerceAtLeast(0.01f), modifier = Modifier.weight(1f))
+
+        Spacer(Modifier.height(8.dp))
+        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("ISO", color = MainText, fontSize = 12.sp, modifier = Modifier.width(48.dp))
+                Slider(
+                    value = iso,
+                    onValueChange = { iso = it },
+                    valueRange = (controller?.minIso ?: 100).toFloat()..(controller?.maxIso ?: 3200).toFloat().coerceAtLeast((controller?.minIso ?: 100).toFloat() + 1f),
+                    modifier = Modifier.weight(1f)
+                )
+                Text(iso.toInt().toString(), color = Accent, fontSize = 12.sp, modifier = Modifier.width(48.dp))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("FOKUS", color = MainText, fontSize = 12.sp, modifier = Modifier.width(48.dp))
+                val maxFocus = (controller?.minFocus ?: 0f).coerceAtLeast(0.01f)
+                Slider(value = focus.coerceIn(0f, maxFocus), onValueChange = { focus = it }, valueRange = 0f..maxFocus, modifier = Modifier.weight(1f))
+                Text(if (focus == 0f) "AF" else "%.1f".format(focus), color = Accent, fontSize = 12.sp, modifier = Modifier.width(48.dp))
+            }
         }
+
+        Spacer(Modifier.height(10.dp))
         Button(
-            enabled = !busy && controller != null,
+            enabled = !busy && controller != null && controller?.raw == true,
             onClick = {
                 val cam = controller ?: return@Button
-                busy = true; result = ""; progress = "Mulai sesi…"
+                busy = true
+                result = ""
+                progress = "Memulai sesi…"
                 scope.launch {
                     val message = withContext(Dispatchers.IO) {
-                        if (!cam.raw) "Perangkat tidak menyediakan RAW/DNG"
-                        else cam.capture(10.0, iso.toInt(), focus, true) { n, total ->
-                            progress = "Frame $n/$total"
+                        cam.capture(10.0, iso.toInt(), focus, true) { frame, total ->
+                            progress = "FRAME $frame / $total"
                         }
                     }
                     result = message
@@ -118,9 +192,22 @@ private fun UntrackedScreen() {
                     busy = false
                 }
             },
-            modifier = Modifier.fillMaxWidth().height(54.dp),
-            shape = RoundedCornerShape(14.dp)
-        ) { Text(if (busy) "MENGAMBIL… $progress" else "MULAI SESI 10 DETIK", fontSize = 15.sp) }
-        Text(if (result.isNotBlank()) result else status, color = if (result.startsWith("Gagal")) Color(0xFFFF7777) else Color.LightGray, fontSize = 11.sp)
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(8.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.Black, disabledContainerColor = Color(0xFF49443A))
+        ) {
+            Text(if (busy) "MENGAMBIL…  $progress" else "MULAI SESI 10 DETIK", fontSize = 14.sp, letterSpacing = 1.sp)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            when {
+                result.isNotBlank() -> result
+                status == "Siap" -> "SIAP • ${status}"
+                else -> status
+            },
+            color = if (result.startsWith("Gagal")) Color(0xFFFF7777) else MutedText,
+            fontSize = 10.sp,
+            maxLines = 2
+        )
     }
 }
