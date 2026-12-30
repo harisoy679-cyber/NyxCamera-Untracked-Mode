@@ -79,10 +79,13 @@ object SkyCatalog {
         return ((gmst + longitudeDegrees) % 360.0 + 360.0) % 360.0
     }
 
-    fun horizontal(point: SkyPoint, epochMillis: Long, latitude: Double, longitude: Double): Pair<Double,Double> {
+    fun horizontal(point: SkyPoint, epochMillis: Long, latitude: Double, longitude: Double): Pair<Double,Double> =
+        horizontal(point.raHours, point.decDegrees, epochMillis, latitude, longitude)
+
+    fun horizontal(raHours: Double, decDegrees: Double, epochMillis: Long, latitude: Double, longitude: Double): Pair<Double,Double> {
         val lst = siderealDegrees(epochMillis, longitude) / 15.0
-        val ha = Math.toRadians((lst - point.raHours) * 15.0)
-        val dec = Math.toRadians(point.decDegrees)
+        val ha = Math.toRadians((lst - raHours) * 15.0)
+        val dec = Math.toRadians(decDegrees)
         val lat = Math.toRadians(latitude)
         val sinAlt = sin(dec)*sin(lat) + cos(dec)*cos(lat)*cos(ha)
         val alt = asin(sinAlt.coerceIn(-1.0,1.0))
