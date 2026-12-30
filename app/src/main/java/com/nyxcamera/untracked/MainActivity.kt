@@ -326,6 +326,12 @@ private fun CameraScreen() {
         if (!busy) camera?.updatePreview(speeds[speed], iso.toInt(), focus)
     }
 
+    LaunchedEffect(autoWb) {
+        prefs.edit().putBoolean("white_balance_auto", autoWb).apply()
+        camera?.autoWhiteBalance = autoWb
+        if (!busy) camera?.updatePreview(speeds[speed], iso.toInt(), focus)
+    }
+
     val openCamera: (SurfaceTexture) -> Unit = { surface ->
         // Mencegah dua sesi kamera dibuka untuk SurfaceTexture yang sama.
         if (activeSurface !== surface || camera == null) {
@@ -718,9 +724,25 @@ private fun CameraScreen() {
                 if (tab == "SPEED" && current.manual) Ruler(speeds.map(::label), speed, !busy, accent, textColor) { speed = it }
                 if (tab == "ISO" && current.manual) Ruler(isos.map { "$it" }, isos.indices.minBy { kotlin.math.abs(isos[it] - iso) }, !busy, accent, textColor) { iso = isos[it].toFloat() }
                 if (tab == "WB") {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                        Text(if (autoWb) "WB OTOMATIS • NETRAL" else "WB MANUAL", color = accent, fontSize = 11.sp,
-                            modifier = Modifier.clickable(enabled = !busy) { autoWb = !autoWb })
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("AUTO WHITE BALANCE", color = accent, fontSize = 11.sp)
+                            Text(
+                                if (autoWb) "Aktif • kamera menentukan warna" else "Nonaktif • atur Kelvin manual",
+                                color = textColor.copy(alpha = 0.75f), fontSize = 10.sp
+                            )
+                        }
+                        Switch(
+                            checked = autoWb,
+                            onCheckedChange = { enabled ->
+                                if (!busy) autoWb = enabled
+                            },
+                            enabled = !busy
+                        )
                     }
                     if (!autoWb) Ruler((23..100).map { "${it * 100}" }, wb / 100 - 23, !busy, accent, textColor) {
                         wb = (it + 23) * 100
