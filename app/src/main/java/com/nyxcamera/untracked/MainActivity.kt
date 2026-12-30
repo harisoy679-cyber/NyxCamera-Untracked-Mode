@@ -142,6 +142,12 @@ private fun CameraScreen() {
     var focusSharpness by remember { mutableIntStateOf(0) }
     var red by remember { mutableStateOf(prefs.getBoolean("night_mode", false)) }
     var busy by remember { mutableStateOf(false) }
+    var opticalCalibrationDialog by remember { mutableStateOf(false) }
+    var calibrationStar by remember { mutableStateOf("Sirius") }
+    var calibrationMenu by remember { mutableStateOf(false) }
+    var opticalAzOffset by remember { mutableFloatStateOf(prefs.getFloat("optical_az_offset", 0f)) }
+    var opticalAltOffset by remember { mutableFloatStateOf(prefs.getFloat("optical_alt_offset", 0f)) }
+    var opticalCalibrated by remember { mutableStateOf(prefs.getBoolean("optical_calibrated", false)) }
 
     val scope = rememberCoroutineScope()
     val locationManager = remember(context) { context.getSystemService(android.content.Context.LOCATION_SERVICE) as LocationManager }
@@ -250,7 +256,9 @@ private fun CameraScreen() {
             .putBoolean("grid", grid).putInt("timer_seconds", timer)
              .putBoolean("night_mode", red).putBoolean("histogram", showHistogram)
             .putBoolean("sky_guide", skyGuide).putBoolean("untracked_mode", untrackedMode)
-            .putBoolean("star_focus_assist", starAssist).apply()
+            .putBoolean("star_focus_assist", starAssist)
+            .putFloat("optical_az_offset", opticalAzOffset).putFloat("optical_alt_offset", opticalAltOffset)
+            .putBoolean("optical_calibrated", opticalCalibrated).apply()
     }
 
     LaunchedEffect(Unit) {
@@ -460,6 +468,7 @@ private fun CameraScreen() {
                 item("Grid 3×3", "Garis bantu komposisi", onOff(grid)) { grid = !grid }
                 item("Histogram", "Sebaran terang gelap dari live view", onOff(showHistogram)) { showHistogram = !showHistogram }
                 item("Sky Guide", "Peta bintang dan objek langit di atas Live Preview", onOff(skyGuide)) { skyGuide = !skyGuide }
+                item("Kalibrasi optik", "Sejajarkan arah sensor dengan sumbu optik teleskop", if (opticalCalibrated) "TERSIMPAN" else "ATUR") { opticalCalibrationDialog = true }
                 item("Bantuan fokus bintang", "Tandai titik cahaya dan ukur ketajaman live view", onOff(starAssist)) { starAssist = !starAssist }
                 item("Mode malam", "Warna merah agar mata tetap beradaptasi gelap", onOff(red)) { red = !red }
 
@@ -479,6 +488,62 @@ private fun CameraScreen() {
                     item("Info perangkat", "RAW: ${if (current.raw) "ya" else "tidak"} • Manual: ${if (current.manual) "ya" else "tidak"} • ISO ${current.minIso}–${current.maxIso} • Shutter maks ${"%.2f".format(current.maxExposure)}s", "") { }
                 }
             }
+        }
+
+
+        if (opticalCalibrationDialog) {
+            AlertDialog(
+                onDismissRequest = { opticalCalibrationDialog = false },
+                containerColor = panel,
+                title = { Text("Kalibrasi optik teleskop", color = textColor) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Arahkan teleskop ke bintang terang, lalu pusatkan bintang tersebut tepat di tengah Live Preview. HP harus terpasang pada eyepiece dan tidak digerakkan selama penyimpanan kalibrasi.", color = textColor, fontSize = 13.sp)
+                        Box {
+                            OutlinedButton(onClick = { calibrationMenu = true }) { Text(calibrationStar, color = accent) }
+                            DropdownMenu(expanded = calibrationMenu, onDismissRequest = { calibrationMenu = false }) {
+                                com.nyxcamera.untracked.sky.SkyCatalog.stars.distinctBy { it.name }.sortedBy { it.name }.forEach { star ->
+                                    DropdownMenuItem(text = { Text(star.name) }, onClick = {
+                                        calibrationStar = star.name
+                                        calibrationMenu = false
+                                    })
+                                }
+                            }
+                        }
+                        Text(if (sensorAvailable && skyLatitude != null && skyLongitude != null)
+                            "Sensor dan lokasi siap. Pilih bintang yang sedang tepat di tengah kamera."
+                            else "Butuh sensor orientasi dan lokasi GPS sebelum kalibrasi dapat disimpan.",
+                            color = if (sensorAvailable && skyLatitude != null && skyLongitude != null) accent else Color(0xFFFF8A65),
+                            fontSize = 12.sp)
+                        if (opticalCalibrated) Text("Kalibrasi tersimpan • AZ ${"%.1f".format(opticalAzOffset)}° • ALT ${"%.1f".format(opticalAltOffset)}°",
+                            color = textColor.copy(alpha = 0.7f), fontSize = 11.sp)
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = sensorAvailable && skyLatitude != null && skyLongitude != null,
+                        onClick = {
+                            val star = com.nyxcamera.untracked.sky.SkyCatalog.stars.firstOrNull { it.name == calibrationStar }
+                            if (star != null) {
+                                val target = com.nyxcamera.untracked.sky.SkyCatalog.horizontal(
+                                    star, System.currentTimeMillis(), skyLatitude!!, skyLongitude!!)
+                                opticalAzOffset = (((target.first - skyAzimuth + 540.0) % 360.0) - 180.0).toFloat()
+                                opticalAltOffset = (target.second - skyAltitude).toFloat()
+                                opticalCalibrated = true
+                                opticalCalibrationDialog = false
+                            }
+                        }) { Text("SIMPAN KALIBRASI", color = accent) }
+                },
+                dismissButton = {
+                    Row {
+                        if (opticalCalibrated) TextButton(onClick = {
+                            opticalAzOffset = 0f
+                            opticalAltOffset = 0f
+                            opticalCalibrated = false
+                        }) { Text("RESET", color = textColor) }
+                        TextButton(onClick = { opticalCalibrationDialog = false }) { Text("TUTUP", color = textColor) }
+                    }
+                }
+            )
         }
 
         Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
@@ -526,10 +591,12 @@ private fun CameraScreen() {
                     val now = System.currentTimeMillis()
                     val halfAz = 32.0
                     val halfAlt = 24.0
+                    val opticalCenterAz = ((skyAzimuth + opticalAzOffset + 360f) % 360f)
+                    val opticalCenterAlt = (skyAltitude + opticalAltOffset).coerceIn(-90f, 90f)
                     val projected = com.nyxcamera.untracked.sky.SkyCatalog.stars.associate { star ->
                         val (az, alt) = com.nyxcamera.untracked.sky.SkyCatalog.horizontal(star, now, latitude, longitude)
-                        val deltaAz = ((az - skyAzimuth + 540.0) % 360.0) - 180.0
-                        val deltaAlt = alt - skyAltitude
+                        val deltaAz = ((az - opticalCenterAz + 540.0) % 360.0) - 180.0
+                        val deltaAlt = alt - opticalCenterAlt
                         val point = if (kotlin.math.abs(deltaAz) <= halfAz && kotlin.math.abs(deltaAlt) <= halfAlt) {
                             Offset(size.width * (0.5 + deltaAz / (2.0 * halfAz)).toFloat(),
                                 size.height * (0.5 - deltaAlt / (2.0 * halfAlt)).toFloat())
@@ -542,14 +609,14 @@ private fun CameraScreen() {
                             segment.ra1Hours, segment.dec1Degrees, now, latitude, longitude)
                         val (az2, alt2) = com.nyxcamera.untracked.sky.SkyCatalog.horizontal(
                             segment.ra2Hours, segment.dec2Degrees, now, latitude, longitude)
-                        val da1 = ((az1 - skyAzimuth + 540.0) % 360.0) - 180.0
-                        val da2 = ((az2 - skyAzimuth + 540.0) % 360.0) - 180.0
-                        if (kotlin.math.abs(da1) <= halfAz && kotlin.math.abs(alt1 - skyAltitude) <= halfAlt &&
-                            kotlin.math.abs(da2) <= halfAz && kotlin.math.abs(alt2 - skyAltitude) <= halfAlt) {
+                        val da1 = ((az1 - opticalCenterAz + 540.0) % 360.0) - 180.0
+                        val da2 = ((az2 - opticalCenterAz + 540.0) % 360.0) - 180.0
+                        if (kotlin.math.abs(da1) <= halfAz && kotlin.math.abs(alt1 - opticalCenterAlt) <= halfAlt &&
+                            kotlin.math.abs(da2) <= halfAz && kotlin.math.abs(alt2 - opticalCenterAlt) <= halfAlt) {
                             val a = Offset(size.width * (0.5 + da1 / (2.0 * halfAz)).toFloat(),
-                                size.height * (0.5 - (alt1 - skyAltitude) / (2.0 * halfAlt)).toFloat())
+                                size.height * (0.5 - (alt1 - opticalCenterAlt) / (2.0 * halfAlt)).toFloat())
                             val b = Offset(size.width * (0.5 + da2 / (2.0 * halfAz)).toFloat(),
-                                size.height * (0.5 - (alt2 - skyAltitude) / (2.0 * halfAlt)).toFloat())
+                                size.height * (0.5 - (alt2 - opticalCenterAlt) / (2.0 * halfAlt)).toFloat())
                             Triple(segment.name, a, b)
                         } else null
                     }
