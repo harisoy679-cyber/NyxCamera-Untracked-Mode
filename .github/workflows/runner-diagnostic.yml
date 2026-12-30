@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
 jobs:
   runner-check:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
       - name: Confirm GitHub-hosted runner starts
