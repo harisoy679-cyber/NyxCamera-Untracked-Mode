@@ -51,4 +51,19 @@
     <path
         android:fillColor="#FFC400"
         android:pathData="M82,42 A4,4 0,1 0 82.1,42 Z" />
+    <!-- Small UNTRACKED identifier; original NyxCamera artwork remains unchanged. -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFC400"
+        android:strokeWidth="0.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="
+            M73,90 V94 Q73,95 74,95 H75 Q76,95 76,94 V90
+            M78,95 V90 L81,95 V90
+            M83,90 H86 M84.5,90 V95
+            M88,95 V90 H90 Q91,90 91,91.2 Q91,92.4 90,92.4 H88 M90,92.4 L91.5,95
+            M93,95 L95,90 L97,95 M93.8,93 H96.2
+            M102,90 Q98,89.5 98,92.5 Q98,95.5 102,95
+            M104,90 V95 M104,92.5 L107,90 M104,92.5 L107,95" />
 </vector>
