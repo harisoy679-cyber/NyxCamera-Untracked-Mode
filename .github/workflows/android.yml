@@ -1,4 +1,7 @@
 name: Build NyxCamera Untracked Mode
+concurrency:
+  group: nyxcamera-android-build
+  cancel-in-progress: true
 on:
   push:
     branches: [main]
