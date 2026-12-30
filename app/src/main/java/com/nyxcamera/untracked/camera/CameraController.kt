@@ -113,7 +113,7 @@ class CameraController(private val context: Context, lens: Int = 0) {
 
     private var rejected = Double.MAX_VALUE
 
-    fun frames(seconds: Double) = if (manual) ceil(seconds / maxExposure - 1e-6).toInt().coerceIn(1, 600) else 16
+    fun frames(seconds: Double) = if (manual) ceil(seconds / minOf(maxExposure, 1.0) - 1e-6).toInt().coerceAtLeast(1) else 16
 
     private var jpegReader: ImageReader? = null
     private val jpegs = LinkedBlockingQueue<Image>()
