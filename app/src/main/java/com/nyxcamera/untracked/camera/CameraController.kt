@@ -47,6 +47,7 @@ class CameraController(private val context: Context, lens: Int = 0) {
     val lenses = ids.size
     private val id = ids[Math.floorMod(lens, ids.size)]
     var kelvin = 5500
+    @Volatile var autoWhiteBalance = true
     @Volatile var thumbnail: Bitmap? = null
     // Penyimpanan di latar belakang: maksimal 2 foto menunggu agar memori aman.
     @Volatile var onSaved: ((String) -> Unit)? = null
@@ -449,6 +450,13 @@ class CameraController(private val context: Context, lens: Int = 0) {
     }
 
     private fun CaptureRequest.Builder.whiteBalance() {
+        if (autoWhiteBalance) {
+            val modes = chars.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES) ?: intArrayOf()
+            if (modes.contains(CaptureRequest.CONTROL_AWB_MODE_AUTO)) {
+                set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
+                return
+            }
+        }
         val matrix = transform
         val gains = sensorGains(kelvin)
         if (postProcessing && matrix != null && gains != null) {
