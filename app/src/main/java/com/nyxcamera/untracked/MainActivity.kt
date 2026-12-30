@@ -248,7 +248,7 @@ private fun CameraScreen() {
     val textColor = if (red) Color(0xFFB0261E) else Color(0xFFEDEAE3)
     val panel = Color(0xFF12141B)
 
-    LaunchedEffect(speed, iso, focus, tab, brighten, lens, wb, autoWb, align, grid, timer, red, showHistogram, skyGuide, untrackedMode) {
+    LaunchedEffect(speed, iso, focus, tab, brighten, lens, wb, autoWb, align, grid, timer, red, showHistogram, skyGuide, untrackedMode, opticalAzOffset, opticalAltOffset, opticalCalibrated) {
         prefs.edit()
             .putInt("speed_index", speed).putFloat("iso", iso).putFloat("focus", focus)
             .putString("tab", tab).putBoolean("brighten", brighten).putInt("lens", lens)
