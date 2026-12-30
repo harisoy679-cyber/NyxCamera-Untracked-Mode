@@ -540,7 +540,7 @@ class CameraController(private val context: Context, lens: Int = 0) {
             return "Batas shutter sensor tidak valid"
         val requiredFrames = if (manual) ceil(seconds / segmentExposure).toInt() else frames(seconds)
         if (manual && requiredFrames > 600)
-            return "Durasi \${"%.0f".format(seconds)}s memerlukan $requiredFrames subframe; batas sesi saat ini 600. Kurangi durasi atau gunakan kamera dengan shutter maksimum lebih panjang."
+            return "Durasi " + seconds.toInt() + "s memerlukan " + requiredFrames + " subframe; batas sesi saat ini 600. Kurangi durasi atau gunakan kamera dengan shutter maksimum lebih panjang."
         var total = requiredFrames.coerceAtLeast(1)
         stars = emptyList()
         dx = 0
