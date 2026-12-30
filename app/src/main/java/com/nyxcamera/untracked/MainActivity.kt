@@ -119,6 +119,7 @@ private fun CameraScreen() {
     var settings by remember { mutableStateOf(false) }
     var showHistogram by remember { mutableStateOf(prefs.getBoolean("histogram", true)) }
     var skyGuide by remember { mutableStateOf(prefs.getBoolean("sky_guide", false)) }
+    var untrackedMode by remember { mutableStateOf(prefs.getBoolean("untracked_mode", false)) }
     var starAssist by remember { mutableStateOf(prefs.getBoolean("star_focus_assist", false)) }
     var starPoints by remember { mutableStateOf(emptyList<Pair<Float, Float>>()) }
     var focusSharpness by remember { mutableIntStateOf(0) }
@@ -154,14 +155,14 @@ private fun CameraScreen() {
     val textColor = if (red) Color(0xFFB0261E) else Color(0xFFEDEAE3)
     val panel = Color(0xFF12141B)
 
-    LaunchedEffect(speed, iso, focus, tab, brighten, lens, wb, align, grid, timer, red, showHistogram, skyGuide) {
+    LaunchedEffect(speed, iso, focus, tab, brighten, lens, wb, align, grid, timer, red, showHistogram, skyGuide, untrackedMode) {
         prefs.edit()
             .putInt("speed_index", speed).putFloat("iso", iso).putFloat("focus", focus)
             .putString("tab", tab).putBoolean("brighten", brighten).putInt("lens", lens)
             .putInt("white_balance", wb).putBoolean("star_alignment", align)
             .putBoolean("grid", grid).putInt("timer_seconds", timer)
              .putBoolean("night_mode", red).putBoolean("histogram", showHistogram)
-            .putBoolean("sky_guide", skyGuide)
+            .putBoolean("sky_guide", skyGuide).putBoolean("untracked_mode", untrackedMode)
             .putBoolean("star_focus_assist", starAssist).apply()
     }
 
@@ -345,6 +346,7 @@ private fun CameraScreen() {
                 fun onOff(value: Boolean) = if (value) "AKTIF" else "MATI"
 
                 section("PEMOTRETAN")
+                item("Untracked Mode", "Stacking untuk lensa wide dan teleskop manual; mati = satu foto biasa", onOff(untrackedMode)) { untrackedMode = !untrackedMode }
                 item("Timer", "Jeda sebelum memotret, mencegah guncangan", if (timer == 0) "OFF" else "$timer detik") {
                     timer = when (timer) { 0 -> 2; 2 -> 5; 5 -> 10; else -> 0 }
                 }
@@ -474,7 +476,7 @@ private fun CameraScreen() {
 
                 val count = current.frames(speeds[speed])
                 Text(
-                    (if (!current.manual) "AUTO • $count frame" else if (count == 1) "EKSPOSUR MURNI • 1 frame" else "STACKING • $count frame") +
+                    (if (!untrackedMode) "MODE KAMERA BIASA" else if (!current.manual) "UNTRACKED • AUTO • $count frame" else if (count == 1) "UNTRACKED • 1 frame" else "UNTRACKED • STACKING $count frame") +
                         " • maks sensor ${"%.2f".format(current.maxExposure)}s",
                     color = textColor, fontSize = 11.sp
                 )
@@ -495,11 +497,12 @@ private fun CameraScreen() {
                                                 ring.animateTo(1f, tween(exposureMs, easing = LinearEasing))
                                             }
                                             status = withContext(Dispatchers.IO) {
-                                                current.capture(speeds[speed], iso.toInt(), focus, brighten) { frame, total ->
+                                                if (untrackedMode) current.capture(speeds[speed], iso.toInt(), focus, brighten) { frame, total ->
                                                     Handler(Looper.getMainLooper()).post {
                                                         status = "Frame $frame/$total, jangan gerakkan HP"
                                                     }
-                                                }
+                                                } else if (speeds[speed] <= current.maxExposure) current.snap(speeds[speed], iso.toInt(), focus)
+                                                else "Shutter melebihi batas sensor. Aktifkan Untracked Mode untuk stacking."
                                             }
                                             spin.cancel()
                                             ring.snapTo(0f)
