@@ -17,6 +17,8 @@ class SkyOrientationSensor(
     private val onOrientation: (azimuthDegrees: Float, altitudeDegrees: Float, accuracy: Int) -> Unit
 ) : SensorEventListener {
     private val manager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+    @Suppress("DEPRECATION")
+    private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager
     private val rotation = FloatArray(9)
     private val orientation = FloatArray(3)
     private val gravity = FloatArray(3)
@@ -70,10 +72,17 @@ class SkyOrientationSensor(
     }
 
     private fun publish() {
-        // Camera/display orientation is portrait in NyxCamera. Remap axes so
-        // azimuth represents the top edge of the phone, not its natural X axis.
+        // Remap sensor axes to the current display orientation.
         val remapped = FloatArray(9)
-        val ok = SensorManager.remapCoordinateSystem(rotation, SensorManager.AXIS_X, SensorManager.AXIS_Z, remapped)
+        @Suppress("DEPRECATION")
+        val displayRotation = windowManager.defaultDisplay.rotation
+        val (axisX, axisY) = when (displayRotation) {
+            Surface.ROTATION_90 -> SensorManager.AXIS_Z to SensorManager.AXIS_MINUS_X
+            Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Z
+            Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Z to SensorManager.AXIS_X
+            else -> SensorManager.AXIS_X to SensorManager.AXIS_Z
+        }
+        val ok = SensorManager.remapCoordinateSystem(rotation, axisX, axisY, remapped)
         SensorManager.getOrientation(if (ok) remapped else rotation, orientation)
         var azimuth = Math.toDegrees(orientation[0].toDouble()).toFloat()
         if (azimuth < 0f) azimuth += 360f
