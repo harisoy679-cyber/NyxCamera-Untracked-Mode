@@ -2,6 +2,11 @@
 
 Standalone Android astrophotography camera for short untracked deep-sky sessions.
 
+## Design direction
+- DeepSky Camera Pro is a functional reference for astrophotography workflows, not a visual template.
+- Preserve the original NyxCamera identity: compact dark interface, warm yellow accent, restrained controls and the existing camera-icon language.
+- Untracked Mode gets its own capture panel while remaining visually recognisable as NyxCamera.
+
 ## First prototype
 - Separate application ID: `com.nyxcamera.untracked`.
 - Camera2 RAW/DNG capture where supported.
