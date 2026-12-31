@@ -538,11 +538,11 @@ class CameraController(private val context: Context, lens: Int = 0) {
         } catch (_: Exception) {}
     }
 
-    fun capture(seconds: Double, iso: Int, focus: Float, brighten: Boolean, onProgress: (Int, Int) -> Unit): String {
+    fun capture(seconds: Double, iso: Int, focus: Float, brighten: Boolean, requireRawManualForLongExposure: Boolean = false, onProgress: (Int, Int) -> Unit): String {
         val s = session ?: return "Kamera belum siap"
         if (!seconds.isFinite() || seconds <= 0.0)
             return "Durasi eksposur tidak valid"
-        if (seconds > 10.0 && (!raw || !manual))
+        if (requireRawManualForLongExposure && seconds > 10.0 && (!raw || !manual))
             return "Durasi panjang 60–240 detik memerlukan dukungan RAW dan kontrol manual pada kamera"
 
         // Never silently clamp the requested integration time. A capped frame
