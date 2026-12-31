@@ -28,6 +28,8 @@ internal class SkyVisualTracker {
     private var shiftY = 0.0
     private var rotation = 0.0
     private var scale = 1.0
+    private var missedFrames = 0
+    private var hasLock = false
 
     @Synchronized
     fun reset() {
@@ -36,6 +38,14 @@ internal class SkyVisualTracker {
         shiftY = 0.0
         rotation = 0.0
         scale = 1.0
+        missedFrames = 0
+        hasLock = false
+    }
+
+    private fun failed(inliers: Int): Motion {
+        missedFrames++
+        if (missedFrames > 3) hasLock = false
+        return motion(inliers, hasLock && missedFrames <= 3)
     }
 
     private fun motion(inliers: Int, reliable: Boolean) =
@@ -53,7 +63,7 @@ internal class SkyVisualTracker {
             .take(64)
         if (current.size < 7 || previous.size < 7) {
             previous = current
-            return motion(0, false)
+            return failed(0)
         }
 
         // Greedy one-to-one local correspondences with an ambiguity margin.
@@ -79,7 +89,7 @@ internal class SkyVisualTracker {
             }
         }
         previous = current
-        if (matches.size < 7) return motion(matches.size, false)
+        if (matches.size < 7) return failed(matches.size)
 
         // Fit a 2-D similarity transform (translation + rotation + small scale).
         // Refit after robust residual rejection to suppress clouds and false peaks.
@@ -108,7 +118,7 @@ internal class SkyVisualTracker {
         }
 
         var inliers = matches
-        var model = fit(inliers) ?: return motion(matches.size, false)
+        var model = fit(inliers) ?: return failed(matches.size)
         repeat(2) {
             val residuals = inliers.map { p ->
                 val ex = model[0] * p.x - model[1] * p.y + model[2] - p.u
@@ -119,7 +129,7 @@ internal class SkyVisualTracker {
             inliers = inliers.filterIndexed { i, _ -> residuals[i] <= cutoff }
             if (inliers.size >= 7) model = fit(inliers) ?: return@repeat
         }
-        if (inliers.size < 7 || inliers.size < matches.size * 0.55) return motion(inliers.size, false)
+        if (inliers.size < 7 || inliers.size < matches.size * 0.55) return failed(inliers.size)
 
         val a = model[0]
         val b = model[1]
@@ -129,7 +139,7 @@ internal class SkyVisualTracker {
         val ty = model[3]
         if (!frameScale.isFinite() || !frameRotation.isFinite() || !tx.isFinite() || !ty.isFinite() ||
             frameScale !in 0.97..1.03 || abs(frameRotation) > Math.toRadians(8.0) ||
-            abs(tx) > 0.10 || abs(ty) > 0.10) return motion(inliers.size, false)
+            abs(tx) > 0.10 || abs(ty) > 0.10) return failed(inliers.size)
 
         // Compose the frame transform around the preview centre.
         val c = cos(frameRotation)
@@ -146,6 +156,8 @@ internal class SkyVisualTracker {
             previous = current
             return motion(inliers.size, false)
         }
+        missedFrames = 0
+        hasLock = true
         return motion(inliers.size, true)
     }
 }
