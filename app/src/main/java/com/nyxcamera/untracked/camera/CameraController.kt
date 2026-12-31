@@ -396,14 +396,6 @@ class CameraController(private val context: Context, lens: Int = 0) {
         val saved = save("dng", "image/x-adobe-dng") { stream ->
             DngCreator(chars, result).use { creator ->
                 creator.setOrientation(rotation)
-                // DngCreator mengambil metadata shutter dari satu CaptureResult (frame terakhir).
-                // Catat durasi integrasi nyata seluruh subframe secara eksplisit agar aplikasi
-                // pengolah RAW dapat membedakan shutter subframe dari total stacking.
-                creator.setDescription(
-                    "NyxCamera stacked RAW; frames=$n; integrated_exposure_seconds=%.3f".format(
-                        integratedExposureNs / 1_000_000_000.0
-                    )
-                )
                 // Simpan preview kecil di dalam DNG tanpa mengubah sampel RAW sensor.
                 val dngPreview = makeDngThumbnail(small)
                 try {
@@ -740,7 +732,7 @@ class CameraController(private val context: Context, lens: Int = 0) {
                 last = result
                 onProgress(n, total)
             }
-            val saved = if (raw) saveDng(sum!!, w, h, total, sumLight, exposed, last!!) else saveJpeg(sum!!, w, h, total, sumLight)
+            val saved = if (raw) saveDng(sum!!, w, h, total, sumLight, last!!) else saveJpeg(sum!!, w, h, total, sumLight)
             // Laporkan jumlah waktu eksposur yang benar-benar dikembalikan sensor.
             return saved + " %.1f MP".format(w * h / 1e6) + " (${total} frame, total sensor ${"%.1f".format(exposed / 1e9)}s dari ${"%.1f".format(seconds)}s)"
         } catch (e: Throwable) {
@@ -806,7 +798,7 @@ class CameraController(private val context: Context, lens: Int = 0) {
         rotationRadians = bestAngle
     }
 
-    private fun saveDng(sum: IntArray, w: Int, h: Int, n: Int, brighten: Boolean, integratedExposureNs: Long, result: TotalCaptureResult): String {
+    private fun saveDng(sum: IntArray, w: Int, h: Int, n: Int, brighten: Boolean, result: TotalCaptureResult): String {
         val pattern = chars.get(CameraCharacteristics.SENSOR_BLACK_LEVEL_PATTERN)!!
         // Level per frame lebih akurat daripada nilai statis, bila perangkat melaporkannya.
         val dynamic = result.get(CaptureResult.SENSOR_DYNAMIC_BLACK_LEVEL)
