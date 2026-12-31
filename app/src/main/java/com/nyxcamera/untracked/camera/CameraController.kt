@@ -388,8 +388,14 @@ class CameraController(private val context: Context, lens: Int = 0) {
         val plane = image.planes[0]
         val data = plane.buffer.duplicate().order(ByteOrder.nativeOrder())
         val pattern = chars.get(CameraCharacteristics.SENSOR_BLACK_LEVEL_PATTERN)!!
-        val black = FloatArray(4) { pattern.getOffsetForIndex(it % 2, it / 2).toFloat() }
-        val white = chars.get(CameraCharacteristics.SENSOR_INFO_WHITE_LEVEL)!!
+        // Gunakan level per-frame untuk thumbnail agar preview DNG mengikuti kondisi sensor
+        // pada eksposur ini; metadata RAW aslinya tetap ditulis oleh DngCreator.
+        val dynamicBlack = result.get(CaptureResult.SENSOR_DYNAMIC_BLACK_LEVEL)
+        val black = FloatArray(4) {
+            dynamicBlack?.get(it) ?: pattern.getOffsetForIndex(it % 2, it / 2).toFloat()
+        }
+        val white = result.get(CaptureResult.SENSOR_DYNAMIC_WHITE_LEVEL)
+            ?: chars.get(CameraCharacteristics.SENSOR_INFO_WHITE_LEVEL)!!
         val small = makeRawThumbnail(image.width, image.height,
             { i -> data.getShort(i / image.width * plane.rowStride + i % image.width * plane.pixelStride).toInt() and 0xffff },
             black, white, result)
