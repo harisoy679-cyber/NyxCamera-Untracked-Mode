@@ -518,6 +518,20 @@ private fun CameraScreen() {
         }
 
 
+        val recentCalibrationSamples = calibrationSamples.takeLast(30)
+        val calibrationSin = recentCalibrationSamples.map { kotlin.math.sin(Math.toRadians(it.first.toDouble())) }.average()
+        val calibrationCos = recentCalibrationSamples.map { kotlin.math.cos(Math.toRadians(it.first.toDouble())) }.average()
+        val azimuthSpread = if (recentCalibrationSamples.isNotEmpty()) {
+            Math.toDegrees(kotlin.math.sqrt(-2.0 * kotlin.math.ln(
+                kotlin.math.sqrt(calibrationSin * calibrationSin + calibrationCos * calibrationCos).coerceIn(1e-9, 1.0)
+            )))
+        } else Double.POSITIVE_INFINITY
+        val altitudeMean = recentCalibrationSamples.map { it.second.toDouble() }.average()
+        val altitudeSpread = if (recentCalibrationSamples.size > 1) kotlin.math.sqrt(
+            recentCalibrationSamples.map { (it.second - altitudeMean) * (it.second - altitudeMean) }.average()
+        ) else Double.POSITIVE_INFINITY
+        val calibrationStable = recentCalibrationSamples.size >= 8 && azimuthSpread <= 2.5 && altitudeSpread <= 2.0
+
         if (opticalCalibrationDialog) {
             AlertDialog(
                 onDismissRequest = { opticalCalibrationDialog = false },
@@ -550,12 +564,17 @@ private fun CameraScreen() {
                             Text("Ketinggian kamera", color = textColor, fontSize = 11.sp)
                             Slider(value = manualSkyAltitude, onValueChange = { manualSkyAltitude = it }, valueRange = -90f..90f)
                         }
+                        if (sensorAvailable) Text(
+                            if (calibrationStable) "Arah stabil • ${recentCalibrationSamples.size} sampel • simpangan AZ ${"%.1f".format(azimuthSpread)}° / ALT ${"%.1f".format(altitudeSpread)}°"
+                            else "Menstabilkan sensor • ${recentCalibrationSamples.size}/8 sampel minimum • tahan HP tetap diam",
+                            color = if (calibrationStable) accent else textColor.copy(alpha = 0.75f), fontSize = 11.sp
+                        )
                         if (opticalCalibrated) Text("Kalibrasi tersimpan • AZ ${"%.1f".format(opticalAzOffset)}° • ALT ${"%.1f".format(opticalAltOffset)}°",
                             color = textColor.copy(alpha = 0.7f), fontSize = 11.sp)
                     }
                 },
                 confirmButton = {
-                    TextButton(enabled = skyLatitude != null && skyLongitude != null,
+                    TextButton(enabled = skyLatitude != null && skyLongitude != null && (!sensorAvailable || calibrationStable),
                         onClick = {
                             val star = com.nyxcamera.untracked.sky.SkyCatalog.stars.firstOrNull { it.name == calibrationStar }
                             if (star != null) {
@@ -564,14 +583,8 @@ private fun CameraScreen() {
                                 if (sensorAvailable) {
                                     // Average recent compass readings before calculating the two-axis
                                     // optical offset. This suppresses hand jitter and magnetic noise.
-                                    val samples = calibrationSamples.takeLast(30)
-                                    val measuredAz = if (samples.size >= 5) {
-                                        val sinMean = samples.map { kotlin.math.sin(Math.toRadians(it.first.toDouble())) }.average()
-                                        val cosMean = samples.map { kotlin.math.cos(Math.toRadians(it.first.toDouble())) }.average()
-                                        (Math.toDegrees(kotlin.math.atan2(sinMean, cosMean)) + 360.0) % 360.0
-                                    } else skyAzimuth.toDouble()
-                                    val measuredAlt = if (samples.size >= 5) samples.map { it.second.toDouble() }.average()
-                                        else skyAltitude.toDouble()
+                                    val measuredAz = (Math.toDegrees(kotlin.math.atan2(calibrationSin, calibrationCos)) + 360.0) % 360.0
+                                    val measuredAlt = altitudeMean
                                     opticalAzOffset = (((target.first - measuredAz + 540.0) % 360.0) - 180.0).toFloat()
                                     opticalAltOffset = (target.second - measuredAlt).toFloat()
                                     opticalCalibrated = true
