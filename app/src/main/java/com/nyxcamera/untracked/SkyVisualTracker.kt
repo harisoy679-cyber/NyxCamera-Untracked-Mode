@@ -1,88 +1,151 @@
 package com.nyxcamera.untracked
 
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
- * Relative star-field motion estimator for devices without an absolute compass.
- *
- * Coordinates are normalized to the preview. It deliberately reports no motion
- * when too few unique, spatially consistent stars can be matched; it never
- * fabricates an absolute azimuth. The accumulated shift is relative to the
- * first accepted preview frame and must be anchored by the user's known-star
- * optical calibration.
+ * Estimates relative translation and rotation of the visible star field.
+ * This is not an absolute compass: its accumulated transform must be anchored
+ * by a known-star calibration and is reset whenever tracking is interrupted.
  */
 internal class SkyVisualTracker {
-    data class Motion(val shiftX: Float, val shiftY: Float, val inliers: Int, val reliable: Boolean)
+    data class Motion(
+        val shiftX: Float,
+        val shiftY: Float,
+        val rotationRadians: Float,
+        val scale: Float,
+        val inliers: Int,
+        val reliable: Boolean
+    )
 
+    private data class Match(val x: Double, val y: Double, val u: Double, val v: Double)
     private var previous = emptyList<Pair<Float, Float>>()
-    private var shiftX = 0f
-    private var shiftY = 0f
+    private var shiftX = 0.0
+    private var shiftY = 0.0
+    private var rotation = 0.0
+    private var scale = 1.0
 
     @Synchronized
     fun reset() {
         previous = emptyList()
-        shiftX = 0f
-        shiftY = 0f
+        shiftX = 0.0
+        shiftY = 0.0
+        rotation = 0.0
+        scale = 1.0
+    }
+
+    private fun motion(inliers: Int, reliable: Boolean) =
+        Motion(shiftX.toFloat(), shiftY.toFloat(), rotation.toFloat(), scale.toFloat(), inliers, reliable)
+
+    private fun median(values: List<Double>): Double {
+        val sorted = values.sorted()
+        return sorted[sorted.size / 2]
     }
 
     @Synchronized
     fun update(points: List<Pair<Float, Float>>): Motion {
-        if (points.size < 5) {
-            previous = points
-            return Motion(shiftX, shiftY, 0, false)
-        }
-        if (previous.size < 5) {
-            previous = points
-            return Motion(shiftX, shiftY, 0, false)
+        val current = points.filter { it.first.isFinite() && it.second.isFinite() }
+            .distinctBy { (it.first * 10000).toInt() to (it.second * 10000).toInt() }
+            .take(64)
+        if (current.size < 7 || previous.size < 7) {
+            previous = current
+            return motion(0, false)
         }
 
-        // Greedy one-to-one nearest-neighbour matches. The short frame interval
-        // makes a bounded local search appropriate; ambiguous matches are dropped.
-        data class Match(val dx: Float, val dy: Float, val distance: Float)
+        // Greedy one-to-one local correspondences with an ambiguity margin.
         val used = HashSet<Int>()
         val matches = ArrayList<Match>()
         for ((px, py) in previous) {
             var bestIndex = -1
-            var best = 0.075f
-            var second = Float.MAX_VALUE
-            for (i in points.indices) {
+            var best = 0.085
+            var second = Double.POSITIVE_INFINITY
+            for (i in current.indices) {
                 if (i in used) continue
-                val d = hypot(points[i].first - px, points[i].second - py)
+                val d = hypot((current[i].first - px).toDouble(), (current[i].second - py).toDouble())
                 if (d < best) {
                     second = best
                     best = d
                     bestIndex = i
                 } else if (d < second) second = d
             }
-            if (bestIndex >= 0 && (second == Float.MAX_VALUE || best < second * 0.82f)) {
+            if (bestIndex >= 0 && (second.isInfinite() || best < second * 0.88)) {
                 used.add(bestIndex)
-                matches.add(Match(points[bestIndex].first - px, points[bestIndex].second - py, best))
+                val q = current[bestIndex]
+                matches.add(Match(px.toDouble(), py.toDouble(), q.first.toDouble(), q.second.toDouble()))
             }
         }
-        previous = points
-        if (matches.size < 5) return Motion(shiftX, shiftY, matches.size, false)
+        previous = current
+        if (matches.size < 7) return motion(matches.size, false)
 
-        fun median(values: List<Float>): Float {
-            val sorted = values.sorted()
-            return sorted[sorted.size / 2]
+        // Fit a 2-D similarity transform (translation + rotation + small scale).
+        // Refit after robust residual rejection to suppress clouds and false peaks.
+        fun fit(data: List<Match>): DoubleArray? {
+            if (data.size < 7) return null
+            val mx = data.map { it.x }.average()
+            val my = data.map { it.y }.average()
+            val mu = data.map { it.u }.average()
+            val mv = data.map { it.v }.average()
+            var dot = 0.0
+            var cross = 0.0
+            var denom = 0.0
+            for (p in data) {
+                val x = p.x - mx; val y = p.y - my
+                val u = p.u - mu; val v = p.v - mv
+                dot += x * u + y * v
+                cross += x * v - y * u
+                denom += x * x + y * y
+            }
+            if (denom < 1e-8) return null
+            val a = dot / denom
+            val b = cross / denom
+            val tx = mu - (a * mx - b * my)
+            val ty = mv - (b * mx + a * my)
+            return doubleArrayOf(a, b, tx, ty)
         }
-        val mx = median(matches.map { it.dx })
-        val my = median(matches.map { it.dy })
-        val residuals = matches.map { hypot(it.dx - mx, it.dy - my) }
-        val cutoff = maxOf(0.004f, median(residuals) * 2.5f)
-        val inliers = matches.filter { hypot(it.dx - mx, it.dy - my) <= cutoff }
-        if (inliers.size < 5 || inliers.size < matches.size * 0.45f)
-            return Motion(shiftX, shiftY, inliers.size, false)
 
-        val dx = median(inliers.map { it.dx })
-        val dy = median(inliers.map { it.dy })
-        // Reject implausible jumps caused by clouds, exposure flicker or mismatches.
-        if (!dx.isFinite() || !dy.isFinite() || abs(dx) > 0.12f || abs(dy) > 0.12f)
-            return Motion(shiftX, shiftY, inliers.size, false)
+        var inliers = matches
+        var model = fit(inliers) ?: return motion(matches.size, false)
+        repeat(2) {
+            val residuals = inliers.map { p ->
+                val ex = model[0] * p.x - model[1] * p.y + model[2] - p.u
+                val ey = model[1] * p.x + model[0] * p.y + model[3] - p.v
+                hypot(ex, ey)
+            }
+            val cutoff = maxOf(0.0035, median(residuals) * 2.4)
+            inliers = inliers.filterIndexed { i, _ -> residuals[i] <= cutoff }
+            if (inliers.size >= 7) model = fit(inliers) ?: return@repeat
+        }
+        if (inliers.size < 7 || inliers.size < matches.size * 0.55) return motion(inliers.size, false)
 
-        shiftX += dx
-        shiftY += dy
-        return Motion(shiftX, shiftY, inliers.size, true)
+        val a = model[0]
+        val b = model[1]
+        val frameScale = sqrt(a * a + b * b)
+        val frameRotation = atan2(b, a)
+        val tx = model[2]
+        val ty = model[3]
+        if (!frameScale.isFinite() || !frameRotation.isFinite() || !tx.isFinite() || !ty.isFinite() ||
+            frameScale !in 0.97..1.03 || abs(frameRotation) > Math.toRadians(8.0) ||
+            abs(tx) > 0.10 || abs(ty) > 0.10) return motion(inliers.size, false)
+
+        // Compose the frame transform around the preview centre.
+        val c = cos(frameRotation)
+        val s = sin(frameRotation)
+        val oldX = shiftX
+        val oldY = shiftY
+        shiftX = frameScale * (c * oldX - s * oldY) + tx
+        shiftY = frameScale * (s * oldX + c * oldY) + ty
+        scale *= frameScale
+        rotation += frameRotation
+        if (!shiftX.isFinite() || !shiftY.isFinite() || abs(shiftX) > 0.45 || abs(shiftY) > 0.45 ||
+            scale !in 0.75..1.33 || abs(rotation) > Math.toRadians(45.0)) {
+            reset()
+            previous = current
+            return motion(inliers.size, false)
+        }
+        return motion(inliers.size, true)
     }
 }
