@@ -23,8 +23,13 @@ internal class SkyOrientationTracker(
     private val manager = context.applicationContext
         .getSystemService(Context.SENSOR_SERVICE) as SensorManager
     private val rotationVector = manager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+    private val geomagneticRotationVector = manager.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
+    private val gyroscope = manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
     private val accelerometer = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
     private val magnetometer = manager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
+    private val selectedVector = if (magnetometer == null) null else if (gyroscope == null) {
+        geomagneticRotationVector
+    } else rotationVector ?: geomagneticRotationVector
 
     private val gravity = FloatArray(3)
     private val magnetic = FloatArray(3)
@@ -35,18 +40,24 @@ internal class SkyOrientationTracker(
     private var accuracy = SensorManager.SENSOR_STATUS_UNRELIABLE
 
     val usesGyroscopeAssistedSensor: Boolean
-        get() = rotationVector != null
+        get() = gyroscope != null && selectedVector != null
 
     val isAvailable: Boolean
-        get() = rotationVector != null || (accelerometer != null && magnetometer != null)
+        get() = magnetometer != null && (selectedVector != null || accelerometer != null)
 
-    fun start() {
-        rotationVector?.let {
-            manager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
-        } ?: run {
-            accelerometer?.let { manager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
-            magnetometer?.let { manager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+    fun start(): Boolean {
+        selectedVector?.let {
+            if (manager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)) return true
         }
+        manager.unregisterListener(this)
+        if (accelerometer != null && magnetometer != null) {
+            val a = manager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_UI)
+            val m = manager.registerListener(this, magnetometer, SensorManager.SENSOR_DELAY_UI)
+            if (a && m) return true
+            manager.unregisterListener(this)
+        }
+        return false
+    }
     }
 
     fun stop() {
@@ -61,7 +72,9 @@ internal class SkyOrientationTracker(
     }
 
     override fun onSensorChanged(event: SensorEvent) {
-        if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) {
+        if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR ||
+            event.sensor.type == Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR) {
+            if (magnetometer == null) return
             SensorManager.getRotationMatrixFromVector(rotation, event.values)
             publish()
             return
