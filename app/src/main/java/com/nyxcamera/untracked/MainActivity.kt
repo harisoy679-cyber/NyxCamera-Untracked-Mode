@@ -149,6 +149,10 @@ private fun CameraScreen() {
     var opticalAzOffset by remember { mutableFloatStateOf(prefs.getFloat("optical_az_offset", 0f)) }
     var opticalAltOffset by remember { mutableFloatStateOf(prefs.getFloat("optical_alt_offset", 0f)) }
     var opticalCalibrated by remember { mutableStateOf(prefs.getBoolean("optical_calibrated", false)) }
+    // Manual pointing fallback for devices without a usable compass/orientation sensor.
+    var manualSkyMode by remember { mutableStateOf(prefs.getBoolean("manual_sky_mode", false)) }
+    var manualSkyAzimuth by remember { mutableFloatStateOf(prefs.getFloat("manual_sky_azimuth", 0f)) }
+    var manualSkyAltitude by remember { mutableFloatStateOf(prefs.getFloat("manual_sky_altitude", 35f).coerceIn(-90f, 90f)) }
 
     val scope = rememberCoroutineScope()
     val locationManager = remember(context) { context.getSystemService(android.content.Context.LOCATION_SERVICE) as LocationManager }
@@ -251,7 +255,7 @@ private fun CameraScreen() {
     val textColor = if (red) Color(0xFFB0261E) else Color(0xFFEDEAE3)
     val panel = Color(0xFF12141B)
 
-    LaunchedEffect(speed, iso, focus, tab, brighten, lens, wb, autoWb, align, grid, timer, red, showHistogram, skyGuide, untrackedMode, opticalAzOffset, opticalAltOffset, opticalCalibrated) {
+    LaunchedEffect(speed, iso, focus, tab, brighten, lens, wb, autoWb, align, grid, timer, red, showHistogram, skyGuide, untrackedMode, opticalAzOffset, opticalAltOffset, opticalCalibrated, manualSkyMode, manualSkyAzimuth, manualSkyAltitude) {
         prefs.edit()
             .putInt("speed_index", speed).putFloat("iso", iso).putFloat("focus", focus)
             .putString("tab", tab).putBoolean("brighten", brighten).putInt("lens", lens)
@@ -259,6 +263,9 @@ private fun CameraScreen() {
             .putBoolean("grid", grid).putInt("timer_seconds", timer)
              .putBoolean("night_mode", red).putBoolean("histogram", showHistogram)
             .putBoolean("sky_guide", skyGuide).putBoolean("untracked_mode", untrackedMode)
+            .putBoolean("manual_sky_mode", manualSkyMode)
+            .putFloat("manual_sky_azimuth", manualSkyAzimuth)
+            .putFloat("manual_sky_altitude", manualSkyAltitude)
             .putBoolean("star_focus_assist", starAssist)
             .putFloat("optical_az_offset", opticalAzOffset).putFloat("optical_alt_offset", opticalAltOffset)
             .putBoolean("optical_calibrated", opticalCalibrated).apply()
@@ -519,28 +526,46 @@ private fun CameraScreen() {
                                 }
                             }
                         }
-                        Text(if (sensorAvailable && skyLatitude != null && skyLongitude != null)
-                            "Sensor dan lokasi siap. Pilih bintang yang sedang tepat di tengah kamera."
-                            else "Butuh sensor orientasi dan lokasi GPS sebelum kalibrasi dapat disimpan.",
-                            color = if (sensorAvailable && skyLatitude != null && skyLongitude != null) accent else Color(0xFFFF8A65),
+                        Text(if (skyLatitude != null && skyLongitude != null)
+                            if (sensorAvailable) "Sensor dan lokasi siap. Pilih bintang yang tepat di tengah kamera untuk kalibrasi optik."
+                            else "Mode tanpa kompas: arahkan kamera tepat ke bintang yang dipilih, lalu simpan sebagai arah awal Sky Guide."
+                            else "Izinkan lokasi agar posisi bintang dapat dihitung.",
+                            color = if (skyLatitude != null && skyLongitude != null) accent else Color(0xFFFF8A65),
                             fontSize = 12.sp)
+                        if (manualSkyMode) {
+                            Text("Arah manual • AZ ${"%.1f".format(manualSkyAzimuth)}° • ALT ${"%.1f".format(manualSkyAltitude)}°", color = textColor, fontSize = 11.sp)
+                            Text("Azimut", color = textColor, fontSize = 11.sp)
+                            Slider(value = manualSkyAzimuth, onValueChange = { manualSkyAzimuth = it }, valueRange = 0f..359.9f)
+                            Text("Ketinggian kamera", color = textColor, fontSize = 11.sp)
+                            Slider(value = manualSkyAltitude, onValueChange = { manualSkyAltitude = it }, valueRange = -90f..90f)
+                        }
                         if (opticalCalibrated) Text("Kalibrasi tersimpan • AZ ${"%.1f".format(opticalAzOffset)}° • ALT ${"%.1f".format(opticalAltOffset)}°",
                             color = textColor.copy(alpha = 0.7f), fontSize = 11.sp)
                     }
                 },
                 confirmButton = {
-                    TextButton(enabled = sensorAvailable && skyLatitude != null && skyLongitude != null,
+                    TextButton(enabled = skyLatitude != null && skyLongitude != null,
                         onClick = {
                             val star = com.nyxcamera.untracked.sky.SkyCatalog.stars.firstOrNull { it.name == calibrationStar }
                             if (star != null) {
                                 val target = com.nyxcamera.untracked.sky.SkyCatalog.horizontal(
                                     star, System.currentTimeMillis(), skyLatitude!!, skyLongitude!!)
-                                opticalAzOffset = (((target.first - skyAzimuth + 540.0) % 360.0) - 180.0).toFloat()
-                                opticalAltOffset = (target.second - skyAltitude).toFloat()
-                                opticalCalibrated = true
+                                if (sensorAvailable) {
+                                    opticalAzOffset = (((target.first - skyAzimuth + 540.0) % 360.0) - 180.0).toFloat()
+                                    opticalAltOffset = (target.second - skyAltitude).toFloat()
+                                    opticalCalibrated = true
+                                    manualSkyMode = false
+                                } else {
+                                    // User confirms the selected catalogue star is centered in the live view.
+                                    manualSkyAzimuth = target.first.toFloat()
+                                    manualSkyAltitude = target.second.toFloat()
+                                    manualSkyMode = true
+                                    opticalAzOffset = 0f
+                                    opticalAltOffset = 0f
+                                }
                                 opticalCalibrationDialog = false
                             }
-                        }) { Text("SIMPAN KALIBRASI", color = accent) }
+                        }) { Text(if (sensorAvailable) "SIMPAN KALIBRASI" else "TETAPKAN ARAH AWAL", color = accent) }
                 },
                 dismissButton = {
                     Row {
@@ -594,7 +619,7 @@ private fun CameraScreen() {
                         drawCircle(Color.White.copy(alpha = 0.9f), radius = 8.dp.toPx(), center = point, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
                     }
                 }
-                if (skyGuide && sensorAvailable && skyLatitude != null && skyLongitude != null) Canvas(Modifier.fillMaxSize()) {
+                if (skyGuide && (sensorAvailable || manualSkyMode) && skyLatitude != null && skyLongitude != null) Canvas(Modifier.fillMaxSize()) {
                     val latitude = skyLatitude!!
                     val longitude = skyLongitude!!
                     val now = System.currentTimeMillis()
@@ -604,8 +629,8 @@ private fun CameraScreen() {
                         .coerceIn(8.0, 75.0)
                     val halfAlt = ((camera?.verticalFieldOfViewDegrees ?: 48.0) / 2.0)
                         .coerceIn(8.0, 75.0)
-                    val opticalCenterAz = ((skyAzimuth + opticalAzOffset + 360f) % 360f)
-                    val opticalCenterAlt = (skyAltitude + opticalAltOffset).coerceIn(-90f, 90f)
+                    val opticalCenterAz = if (manualSkyMode && !sensorAvailable) manualSkyAzimuth else ((skyAzimuth + opticalAzOffset + 360f) % 360f)
+                    val opticalCenterAlt = if (manualSkyMode && !sensorAvailable) manualSkyAltitude else (skyAltitude + opticalAltOffset).coerceIn(-90f, 90f)
                     val projected = com.nyxcamera.untracked.sky.SkyCatalog.stars.associate { star ->
                         val (az, alt) = com.nyxcamera.untracked.sky.SkyCatalog.horizontal(star, now, latitude, longitude)
                         val deltaAz = ((az - opticalCenterAz + 540.0) % 360.0) - 180.0
@@ -685,15 +710,16 @@ private fun CameraScreen() {
                     }
                 }
                 if (skyGuide) Text(
-                    "SKY GUIDE • AZ ${"%.0f".format(skyAzimuth)}°  ALT ${"%.0f".format(skyAltitude)}°" +
-                        if (!sensorAvailable) " • SENSOR TIDAK TERSEDIA ($sensorDiagnostic)"
+                    "SKY GUIDE • " + (if (manualSkyMode && !sensorAvailable) "MANUAL AZ ${"%.0f".format(manualSkyAzimuth)}° ALT ${"%.0f".format(manualSkyAltitude)}°" else "AZ ${"%.0f".format(skyAzimuth)}° ALT ${"%.0f".format(skyAltitude)}°") +
+                        if (!sensorAvailable && !manualSkyMode) " • SENSOR TIDAK TERSEDIA ($sensorDiagnostic) • ATUR ARAH"
                         else if (!locationPermissionGranted) " • IZINKAN LOKASI"
                         else if (skyLatitude == null || skyLongitude == null) " • MENUNGGU GPS"
+                        else if (manualSkyMode && !sensorAvailable) " • ARAH MANUAL"
                         else if (sensorAccuracy == android.hardware.SensorManager.SENSOR_STATUS_UNRELIABLE) " • KOMPAS PERLU KALIBRASI"
                         else if (sensorFallback) " • SENSOR TANPA GYRO" else "",
                     color = accent, fontSize = 10.sp,
                     modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp)
-                        .background(Color(0xCC000000), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 5.dp)
+                        .background(Color(0xCC000000), RoundedCornerShape(8.dp)).clickable { opticalCalibrationDialog = true }.padding(horizontal = 10.dp, vertical = 5.dp)
                 )
                 if (starAssist) Text(
                     "STAR FOCUS  •  KETAJAMAN $focusSharpness",
