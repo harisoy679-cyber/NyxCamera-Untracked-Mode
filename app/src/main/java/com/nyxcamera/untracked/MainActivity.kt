@@ -966,9 +966,9 @@ private fun CameraScreen() {
                                                     Handler(Looper.getMainLooper()).post {
                                                         status = "Frame $frame/$total, jangan gerakkan HP"
                                                     }
-                                                } else if (speeds[speed] <= current.maxExposure) current.snap(speeds[speed], iso.toInt(), focus)
+                                                } else if (current.canSnap(speeds[speed])) current.snap(speeds[speed], iso.toInt(), focus)
                                                 else current.capture(speeds[speed], iso.toInt(), focus, brighten) { frame, total ->
-                                                    Handler(Looper.getMainLooper()).post { status = "Eksposur biasa $frame/$total" }
+                                                    Handler(Looper.getMainLooper()).post { status = "Mode biasa • frame $frame/$total" }
                                                 }
                                             }
                                             spin.cancel()
@@ -1024,9 +1024,9 @@ private fun CameraScreen() {
                                     }
                                     val result = withContext(Dispatchers.IO) {
                                         if (!untrackedMode) {
-                                            if (speeds[speed] <= current.maxExposure) current.snap(speeds[speed], iso.toInt(), focus)
+                                            if (current.canSnap(speeds[speed])) current.snap(speeds[speed], iso.toInt(), focus)
                                             else current.capture(speeds[speed], iso.toInt(), focus, brighten) { frame, frames ->
-                                                Handler(Looper.getMainLooper()).post { if (running) status = "Eksposur biasa $frame/$frames" }
+                                                Handler(Looper.getMainLooper()).post { if (running) status = "Mode biasa • frame $frame/$frames" }
                                             }
                                         } else current.capture(speeds[speed], iso.toInt(), focus, brighten) { frame, frames ->
                                             Handler(Looper.getMainLooper()).post { if (running) status = "$label • frame $frame/$frames" }
