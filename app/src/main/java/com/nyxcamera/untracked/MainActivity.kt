@@ -143,6 +143,8 @@ private fun CameraScreen() {
     val visualTracker = remember { SkyVisualTracker() }
     var visualShiftX by remember { mutableFloatStateOf(0f) }
     var visualShiftY by remember { mutableFloatStateOf(0f) }
+    var visualRotation by remember { mutableFloatStateOf(0f) }
+    var visualScale by remember { mutableFloatStateOf(1f) }
     var visualTrackInliers by remember { mutableIntStateOf(0) }
     var visualTrackReliable by remember { mutableStateOf(false) }
     var focusSharpness by remember { mutableIntStateOf(0) }
@@ -300,6 +302,8 @@ private fun CameraScreen() {
             visualTracker.reset()
             visualShiftX = 0f
             visualShiftY = 0f
+            visualRotation = 0f
+            visualScale = 1f
             visualTrackInliers = 0
             visualTrackReliable = false
         }
@@ -348,6 +352,8 @@ private fun CameraScreen() {
                         val motion = visualTracker.update(detected)
                         visualShiftX = motion.shiftX
                         visualShiftY = motion.shiftY
+                        visualRotation = motion.rotationRadians
+                        visualScale = motion.scale
                         visualTrackInliers = motion.inliers
                         visualTrackReliable = motion.reliable
                     }
@@ -698,10 +704,8 @@ private fun CameraScreen() {
                         .coerceIn(8.0, 75.0)
                     // In no-compass mode, visual star motion updates only the relative pointing after a known-star anchor.
                     // A rightward star shift means the camera moved left; a downward shift means it tilted upward.
-                    val visualAzCorrection = if (manualSkyMode && !sensorAvailable && visualTrackReliable) -visualShiftX * (camera?.horizontalFieldOfViewDegrees ?: 64.0) else 0.0
-                    val visualAltCorrection = if (manualSkyMode && !sensorAvailable && visualTrackReliable) visualShiftY * (camera?.verticalFieldOfViewDegrees ?: 48.0) else 0.0
-                    val opticalCenterAz = if (manualSkyMode && !sensorAvailable) (manualSkyAzimuth + visualAzCorrection + 360.0) % 360.0 else ((skyAzimuth + opticalAzOffset + 360f) % 360f).toDouble()
-                    val opticalCenterAlt = if (manualSkyMode && !sensorAvailable) (manualSkyAltitude + visualAltCorrection).coerceIn(-90.0, 90.0) else (skyAltitude + opticalAltOffset).coerceIn(-90f, 90f).toDouble()
+                    val opticalCenterAz = if (manualSkyMode && !sensorAvailable) (manualSkyAzimuth + 360.0) % 360.0 else ((skyAzimuth + opticalAzOffset + 360f) % 360f).toDouble()
+                    val opticalCenterAlt = if (manualSkyMode && !sensorAvailable) manualSkyAltitude.coerceIn(-90.0, 90.0) else (skyAltitude + opticalAltOffset).coerceIn(-90f, 90f).toDouble()
                     // Gnomonic projection keeps the sky geometry coherent across wide
                     // fields instead of stretching azimuth/altitude linearly.
                     val centerAzRad = Math.toRadians(opticalCenterAz)
@@ -719,10 +723,18 @@ private fun CameraScreen() {
                         val y = (kotlin.math.cos(centerAltRad) * kotlin.math.sin(alt) -
                             kotlin.math.sin(centerAltRad) * kotlin.math.cos(alt) * kotlin.math.cos(delta)) / cosCenter
                         if (kotlin.math.abs(x) > halfWidth || kotlin.math.abs(y) > halfHeight) return null
-                        return Offset(
-                            size.width * (0.5 + x / (2.0 * halfWidth)).toFloat(),
-                            size.height * (0.5 - y / (2.0 * halfHeight)).toFloat()
-                        )
+                        val rawX = size.width * (0.5 + x / (2.0 * halfWidth)).toFloat()
+                        val rawY = size.height * (0.5 - y / (2.0 * halfHeight)).toFloat()
+                        if (manualSkyMode && !sensorAvailable && visualTrackReliable) {
+                            val dx = rawX - size.width * 0.5f
+                            val dy = rawY - size.height * 0.5f
+                            val cs = kotlin.math.cos(visualRotation)
+                            val sn = kotlin.math.sin(visualRotation)
+                            Offset(
+                                size.width * 0.5f + visualScale * (cs * dx - sn * dy) + visualShiftX * size.width,
+                                size.height * 0.5f + visualScale * (sn * dx + cs * dy) + visualShiftY * size.height
+                            )
+                        } else Offset(rawX, rawY)
                     }
                     val projected = com.nyxcamera.untracked.sky.SkyCatalog.stars.associate { star ->
                         val (az, alt) = com.nyxcamera.untracked.sky.SkyCatalog.horizontal(star, now, latitude, longitude)
