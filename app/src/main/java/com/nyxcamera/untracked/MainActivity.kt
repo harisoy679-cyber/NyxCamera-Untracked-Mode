@@ -335,18 +335,37 @@ private fun CameraScreen() {
                     focusSharpness = (edge / samples).toInt()
                     val mean = total.toDouble() / lum.size
                     val variance = (totalSq.toDouble() / lum.size - mean * mean).coerceAtLeast(0.0)
-                    val threshold = (mean + kotlin.math.sqrt(variance) * 2.2).coerceAtLeast(18.0)
-                    val points = ArrayList<Pair<Float, Float>>()
+                    val threshold = (mean + kotlin.math.sqrt(variance) * 1.15).coerceAtLeast(12.0)
+                    val candidates = ArrayList<Triple<Float, Float, Int>>()
                     for (y in 2 until 118 step 2) for (x in 2 until 158 step 2) {
                         val v = lum[y * 160 + x]
                         if (v < threshold) continue
+                        val neighbours = ArrayList<Int>(8)
                         var peak = true
                         for (oy in -1..1) for (ox in -1..1) {
-                            if (ox != 0 || oy != 0) if (lum[(y + oy) * 160 + x + ox] > v) peak = false
+                            if (ox == 0 && oy == 0) continue
+                            val nearby = lum[(y + oy) * 160 + x + ox]
+                            neighbours.add(nearby)
+                            if (nearby > v) peak = false
                         }
-                        if (peak) points.add(x / 160f to y / 120f)
+                        if (!peak) continue
+                        neighbours.sort()
+                        val localBackground = (neighbours[3] + neighbours[4]) / 2
+                        val contrast = v - localBackground
+                        if (contrast >= maxOf(5.0, kotlin.math.sqrt(variance) * 0.65).toInt()) {
+                            candidates.add(Triple(x / 160f, y / 120f, contrast))
+                        }
                     }
-                    val detected = points.take(36)
+                    // Keep the strongest spatially separated peaks, not the first
+                    // detections encountered in raster order.
+                    val selected = ArrayList<Pair<Float, Float>>()
+                    for (candidate in candidates.sortedByDescending { it.third }) {
+                        if (selected.none { kotlin.math.hypot(it.first - candidate.first, it.second - candidate.second) < 0.018f }) {
+                            selected.add(candidate.first to candidate.second)
+                            if (selected.size >= 48) break
+                        }
+                    }
+                    val detected = selected
                     starPoints = if (starAssist) detected else emptyList()
                     if (visualTrackingEnabled) {
                         val motion = visualTracker.update(detected)
@@ -362,6 +381,8 @@ private fun CameraScreen() {
                     visualTracker.reset()
                     visualShiftX = 0f
                     visualShiftY = 0f
+                    visualRotation = 0f
+                    visualScale = 1f
                     visualTrackInliers = 0
                     visualTrackReliable = false
                     focusSharpness = 0
@@ -702,7 +723,7 @@ private fun CameraScreen() {
                         .coerceIn(8.0, 75.0)
                     val halfAlt = ((camera?.verticalFieldOfViewDegrees ?: 48.0) / 2.0)
                         .coerceIn(8.0, 75.0)
-                    // In no-compass mode, visual star motion updates only the relative pointing after a known-star anchor.
+                    // In no-compass mode, the calibrated sky projection is corrected by the relative visual star-field transform.
                     // A rightward star shift means the camera moved left; a downward shift means it tilted upward.
                     val opticalCenterAz = if (manualSkyMode && !sensorAvailable) (manualSkyAzimuth + 360.0) % 360.0 else ((skyAzimuth + opticalAzOffset + 360f) % 360f).toDouble()
                     val opticalCenterAlt = if (manualSkyMode && !sensorAvailable) manualSkyAltitude.coerceIn(-90.0, 90.0) else (skyAltitude + opticalAltOffset).coerceIn(-90f, 90f).toDouble()
