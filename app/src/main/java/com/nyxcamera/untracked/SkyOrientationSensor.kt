@@ -5,7 +5,6 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.view.Surface
 
 /**
  * Orientation source for Sky Guide. Rotation vector is preferred when present;
@@ -17,8 +16,6 @@ class SkyOrientationSensor(
     private val onOrientation: (azimuthDegrees: Float, altitudeDegrees: Float, accuracy: Int) -> Unit
 ) : SensorEventListener {
     private val manager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-    @Suppress("DEPRECATION")
-    private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager
     private val rotation = FloatArray(9)
     private val orientation = FloatArray(3)
     private val gravity = FloatArray(3)
@@ -95,21 +92,26 @@ class SkyOrientationSensor(
     }
 
     private fun publish() {
-        // Remap sensor axes to the current display orientation.
-        val remapped = FloatArray(9)
-        @Suppress("DEPRECATION")
-        val displayRotation = windowManager.defaultDisplay.rotation
-        val (axisX, axisY) = when (displayRotation) {
-            Surface.ROTATION_90 -> SensorManager.AXIS_Z to SensorManager.AXIS_MINUS_X
-            Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Z
-            Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Z to SensorManager.AXIS_X
-            else -> SensorManager.AXIS_X to SensorManager.AXIS_Z
-        }
-        val ok = SensorManager.remapCoordinateSystem(rotation, axisX, axisY, remapped)
-        SensorManager.getOrientation(if (ok) remapped else rotation, orientation)
-        var azimuth = Math.toDegrees(orientation[0].toDouble()).toFloat()
+        /*
+         * Sky Guide is drawn over the REAR camera preview. The old implementation
+         * used getOrientation()[0..1], which describes the phone's top edge/pitch,
+         * not the direction the rear camera is pointing. A phone can therefore be
+         * aimed at the sky while the catalogue is projected around the wrong
+         * azimuth/altitude and appear empty or detached from the view.
+         *
+         * Android's rotation matrix maps device axes into the east/north/up world
+         * frame. The rear camera optical axis is device -Z (the screen-facing
+         * direction is +Z), so transform that vector using the third matrix column.
+         * This works with both rotation-vector and accelerometer+magnetometer paths
+         * and does not require a gyroscope.
+         */
+        val east = -rotation[2].toDouble()
+        val north = -rotation[5].toDouble()
+        val up = -rotation[8].toDouble()
+        var azimuth = Math.toDegrees(kotlin.math.atan2(east, north)).toFloat()
         if (azimuth < 0f) azimuth += 360f
-        val altitude = Math.toDegrees(orientation[1].toDouble()).toFloat().coerceIn(-90f, 90f)
+        val altitude = Math.toDegrees(kotlin.math.asin(up.coerceIn(-1.0, 1.0)))
+            .toFloat().coerceIn(-90f, 90f)
         onOrientation(azimuth, altitude, accuracy)
     }
 
