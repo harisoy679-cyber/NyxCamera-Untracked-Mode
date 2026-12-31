@@ -1,8 +1,5 @@
 name: Build NyxCamera Untracked Mode
 # Rebuild latest source changes, including sensorless Sky Guide fallback.
-concurrency:
-  group: nyxcamera-android-build
-  cancel-in-progress: true
 on:
   push:
     branches: [main]
