@@ -794,7 +794,9 @@ private fun CameraScreen() {
                         if (!sensorAvailable && !manualSkyMode) " • $sensorDiagnostic • ATUR ARAH"
                         else if (!locationPermissionGranted) " • IZINKAN LOKASI"
                         else if (skyLatitude == null || skyLongitude == null) " • MENUNGGU GPS"
-                        else if (!sensorAvailable && visualTrackReliable) " • PELACAKAN VISUAL ${visualTrackInliers} BINTANG"\n                        else if (!sensorAvailable && skyGuide) " • MENCARI POLA BINTANG"\n                        else if (!sensorAvailable) " • ARAH MANUAL • TIDAK MENGIKUTI GERAKAN HP"
+                        else if (!sensorAvailable && visualTrackReliable) " • PELACAKAN VISUAL ${visualTrackInliers} BINTANG"
+                        else if (!sensorAvailable && skyGuide) " • MENCARI POLA BINTANG"
+                        else if (!sensorAvailable) " • ARAH MANUAL • TIDAK MENGIKUTI GERAKAN HP"
                         else if (sensorAccuracy == android.hardware.SensorManager.SENSOR_STATUS_UNRELIABLE) " • KOMPAS PERLU KALIBRASI"
                         else if (sensorFallback) " • SENSOR TANPA GYRO" else "",
                     color = accent, fontSize = 10.sp,
