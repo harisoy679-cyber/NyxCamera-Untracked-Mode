@@ -36,12 +36,13 @@ class SkyOrientationSensor(
     private val legacyOrientation = manager.getDefaultSensor(Sensor.TYPE_ORIENTATION)
     // On phones without a gyroscope, prefer the explicitly geomagnetic vector.
     // It is designed to work from accelerometer + magnetometer alone.
-    private val selectedVector = if (gyroscope == null) {
-        geomagneticRotationVector ?: rotationVector
+    // Absolute azimuth is unavailable without a magnetic-field sensor.
+    private val selectedVector = if (magnetometer == null) null else if (gyroscope == null) {
+        geomagneticRotationVector
     } else rotationVector ?: geomagneticRotationVector
-    val available: Boolean get() = selectedVector != null ||
-        (accelerometer != null && magnetometer != null) || legacyOrientation != null
-    val usingFallback: Boolean get() = gyroscope == null || rotationVector == null
+    val available: Boolean get() = magnetometer != null &&
+        (selectedVector != null || accelerometer != null)
+    val usingFallback: Boolean get() = available && gyroscope == null
     val diagnostic: String get() = buildList {
         add(if (gyroscope != null) "GYRO" else "NO-GYRO")
         add(if (rotationVector != null) "ROT" else "NO-ROT")
@@ -66,11 +67,8 @@ class SkyOrientationSensor(
             manager.unregisterListener(this)
         }
 
-        // Last-resort compatibility path for devices exposing only Android's
-        // deprecated fused orientation sensor.
-        return legacyOrientation?.let {
-            manager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
-        } ?: false
+        // Accelerometer alone cannot recover an absolute compass heading.
+        return false
     }
 
     fun stop() { manager.unregisterListener(this) }
@@ -80,6 +78,7 @@ class SkyOrientationSensor(
     override fun onSensorChanged(event: SensorEvent) {
         when (event.sensor.type) {
             Sensor.TYPE_ROTATION_VECTOR, Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR -> {
+                if (magnetometer == null) return
                 SensorManager.getRotationMatrixFromVector(rotation, event.values)
                 publish()
             }
