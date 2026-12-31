@@ -636,9 +636,14 @@ private fun CameraScreen() {
                             fontSize = 12.sp
                         )
                         if (selectedCalibrationTarget != null) {
+                            TextButton(onClick = {
+                                calibrationStar = selectedCalibrationTarget.first.name
+                                manualSkyAzimuth = selectedCalibrationTarget.second.toFloat()
+                                manualSkyAltitude = selectedCalibrationTarget.third.toFloat()
+                            }) { Text("GUNAKAN ARAH BINTANG INI", color = accent) }
                             Text(
                                 if (sensorAvailable) "Arahkan kamera ke ${selectedCalibrationTarget.first.name}, pusatkan bintangnya di Live Preview, lalu tahan stabil untuk menyimpan kalibrasi."
-                                else "Geser AZ dan ALT ke nilai panduan di atas. Arahkan kamera hingga bintang ${selectedCalibrationTarget.first.name} berada tepat di tengah Live Preview, lalu tekan TETAPKAN ARAH AWAL.",
+                                else "Arah awal telah diisikan. Arahkan kamera hingga bintang ${selectedCalibrationTarget.first.name} berada tepat di tengah Live Preview, lalu tekan TETAPKAN ARAH AWAL.",
                                 color = textColor, fontSize = 11.sp
                             )
                         }
@@ -663,7 +668,7 @@ private fun CameraScreen() {
                 confirmButton = {
                     TextButton(enabled = skyLatitude != null && skyLongitude != null && (!sensorAvailable || calibrationStable),
                         onClick = {
-                            val star = com.nyxcamera.untracked.sky.SkyCatalog.stars.firstOrNull { it.name == calibrationStar }
+                            val star = selectedCalibrationTarget?.first
                             if (star != null) {
                                 val target = com.nyxcamera.untracked.sky.SkyCatalog.horizontal(
                                     star, System.currentTimeMillis(), skyLatitude!!, skyLongitude!!)
