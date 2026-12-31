@@ -435,6 +435,36 @@ class CameraController(private val context: Context, lens: Int = 0) {
         return "Foto diambil, menyimpan…"
     }
 
+    /** Simpan hasil stacking di worker agar UI dan preview tidak menunggu penulisan DNG. */
+    private fun saveStackLater(
+        sum: IntArray,
+        width: Int,
+        height: Int,
+        frameCount: Int,
+        brighten: Boolean,
+        result: TotalCaptureResult,
+        exposedNs: Long,
+        requestedSeconds: Double
+    ): String {
+        slots.acquire()
+        val job = Runnable {
+            val message = try {
+                val start = SystemClock.elapsedRealtime()
+                val saved = saveDng(sum, width, height, frameCount, brighten, result)
+                saved + " %.1f MP".format(width * height / 1e6) +
+                    " (${frameCount} frame, total sensor ${"%.1f".format(exposedNs / 1e9)}s dari ${"%.1f".format(requestedSeconds)}s)" +
+                    " • disimpan %.1fs".format((SystemClock.elapsedRealtime() - start) / 1000.0)
+            } catch (e: Throwable) {
+                "Gagal menyimpan DNG: ${e.message}"
+            } finally {
+                slots.release()
+            }
+            onSaved?.invoke(message)
+        }
+        if (saver.isShutdown) job.run() else saver.execute(job)
+        return "Foto diambil • menyimpan DNG di latar belakang…"
+    }
+
     private fun saveSingleJpeg(image: Image): String {
         val buffer = image.planes[0].buffer
         val bytes = ByteArray(buffer.remaining()).also { buffer.get(it) }
@@ -738,13 +768,20 @@ class CameraController(private val context: Context, lens: Int = 0) {
                 last = result
                 onProgress(n, total)
             }
-            val saved = if (raw) saveDng(sum!!, w, h, total, sumLight, last!!) else saveJpeg(sum!!, w, h, total, sumLight)
-            // Laporkan jumlah waktu eksposur yang benar-benar dikembalikan sensor.
+            // Pulihkan live preview sebelum pekerjaan berat menulis file hasil stacking.
+            updatePreview(seconds, iso, focus)
+            if (raw) {
+                return saveStackLater(sum!!, w, h, total, sumLight, last!!, exposed, seconds)
+            }
+            val saved = saveJpeg(sum!!, w, h, total, sumLight)
             return saved + " %.1f MP".format(w * h / 1e6) + " (${total} frame, total sensor ${"%.1f".format(exposed / 1e9)}s dari ${"%.1f".format(seconds)}s)"
         } catch (e: Throwable) {
             try { s.abortCaptures() } catch (_: Exception) {}
             while (true) (images.poll() ?: break).close()
             return "Gagal: ${e.message}"
+        } finally {
+            // Pastikan preview kembali walaupun capture gagal di tengah jalan.
+            if (!closed && session === s) updatePreview(seconds, iso, focus)
         }
     }
 
