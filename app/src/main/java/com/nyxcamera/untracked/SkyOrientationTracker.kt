@@ -58,7 +58,6 @@ internal class SkyOrientationTracker(
         }
         return false
     }
-    }
 
     fun stop() {
         manager.unregisterListener(this)
