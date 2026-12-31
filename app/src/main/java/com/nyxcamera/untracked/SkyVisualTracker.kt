@@ -117,7 +117,7 @@ internal class SkyVisualTracker {
             return doubleArrayOf(a, b, tx, ty)
         }
 
-        var inliers = matches
+        var inliers: List<Match> = matches
         var model = fit(inliers) ?: return failed(matches.size)
         repeat(2) {
             val residuals = inliers.map { p ->
