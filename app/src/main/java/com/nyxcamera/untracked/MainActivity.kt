@@ -967,7 +967,9 @@ private fun CameraScreen() {
                                                         status = "Frame $frame/$total, jangan gerakkan HP"
                                                     }
                                                 } else if (speeds[speed] <= current.maxExposure) current.snap(speeds[speed], iso.toInt(), focus)
-                                                else "Shutter melebihi batas sensor. Aktifkan Untracked Mode untuk stacking."
+                                                else current.capture(speeds[speed], iso.toInt(), focus, brighten) { frame, total ->
+                                                    Handler(Looper.getMainLooper()).post { status = "Eksposur biasa $frame/$total" }
+                                                }
                                             }
                                             spin.cancel()
                                             ring.snapTo(0f)
@@ -1023,7 +1025,9 @@ private fun CameraScreen() {
                                     val result = withContext(Dispatchers.IO) {
                                         if (!untrackedMode) {
                                             if (speeds[speed] <= current.maxExposure) current.snap(speeds[speed], iso.toInt(), focus)
-                                            else "Shutter melebihi batas sensor. Aktifkan Untracked Mode untuk stacking."
+                                            else current.capture(speeds[speed], iso.toInt(), focus, brighten) { frame, frames ->
+                                                Handler(Looper.getMainLooper()).post { if (running) status = "Eksposur biasa $frame/$frames" }
+                                            }
                                         } else current.capture(speeds[speed], iso.toInt(), focus, brighten) { frame, frames ->
                                             Handler(Looper.getMainLooper()).post { if (running) status = "$label • frame $frame/$frames" }
                                         }
