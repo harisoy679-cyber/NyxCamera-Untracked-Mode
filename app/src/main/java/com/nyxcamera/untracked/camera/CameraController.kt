@@ -752,56 +752,149 @@ class CameraController(private val context: Context, lens: Int = 0) {
         minOf(minOf(px(x, y), px(x + 1, y)), minOf(px(x, y + 1), px(x + 1, y + 1)))
 
     private fun findStars(w: Int, h: Int, px: (Int, Int) -> Int): List<Pair<Int, Int>> {
-        var mean = 0L
-        var count = 0
-        for (y in 0 until h - 1 step 16) for (x in 0 until w - 1 step 16) { mean += block(x, y, px); count++ }
-        val threshold = mean / count * 3 / 2 + 8
-        val found = ArrayList<Triple<Int, Int, Int>>()
+        if (w < 160 || h < 160) return emptyList()
+        // Estimate background from sparse, same-CFA 2x2 blocks to avoid letting
+        // a few bright stars or hot pixels set an excessively high threshold.
+        val background = ArrayList<Int>()
+        for (y in 64 until h - 64 step 24) for (x in 64 until w - 64 step 24)
+            background.add(block(x, y, px))
+        if (background.isEmpty()) return emptyList()
+        background.sort()
+        val median = background[background.size / 2]
+        val threshold = median + maxOf(10, median / 3)
+        val candidates = ArrayList<Triple<Int, Int, Int>>()
         for (y in 64 until h - 64 step 2) for (x in 64 until w - 64 step 2) {
-            val v = block(x, y, px)
-            if (v > threshold) found.add(Triple(x, y, v))
+            val value = block(x, y, px)
+            if (value > threshold) candidates.add(Triple(x, y, value))
         }
-        return found.sortedByDescending { it.third }.take(200).map { it.first to it.second }
+        // Non-maximum suppression prevents one extended/defocused star from
+        // becoming many reference points and dominating the registration.
+        val selected = ArrayList<Pair<Int, Int>>()
+        for ((x, y, value) in candidates.sortedByDescending { it.third }) {
+            if (selected.size >= 240) break
+            if (selected.none { kotlin.math.abs(it.first - x) < 10 && kotlin.math.abs(it.second - y) < 10 }) {
+                // Reject isolated single-pixel hot-pixel-like peaks unless nearby
+                // same-colour samples also support the source.
+                val support = block(x - 2, y, px) + block(x + 2, y, px) +
+                    block(x, y - 2, px) + block(x, y + 2, px)
+                if (support / 4 >= median + 2 || value >= median + 4 * (threshold - median))
+                    selected.add(x to y)
+            }
+        }
+        return selected
     }
 
     private fun track(w: Int, h: Int, px: (Int, Int) -> Int) {
-        if (stars.size < 10) return
-        val cx = (w - 1) / 2.0
-        val cy = (h - 1) / 2.0
-        var best = Long.MIN_VALUE
-        var bestX = dx
-        var bestY = dy
-        var bestAngle = rotationRadians
-        // Search small field rotation as well as translation. This corrects the
-        // dominant rotation caused by handheld drift / untracked sky motion.
-        for (step in -12..12) {
-            val angle = step * Math.PI / 180.0
-            val c = cos(angle)
-            val s = sin(angle)
-            for (oy in -10..10 step 2) for (ox in -10..10 step 2) {
-                var score = 0L
-                var used = 0
-                for ((sx, sy) in stars) {
-                    val rx = sx - cx
-                    val ry = sy - cy
-                    val x = (cx + rx * c - ry * s + ox).roundToInt()
-                    val y = (cy + rx * s + ry * c + oy).roundToInt()
-                    if (x in 1 until w - 2 && y in 1 until h - 2) {
-                        score += block(x, y, px).toLong()
-                        used++
-                    }
-                }
-                if (used >= stars.size / 2 && score > best) {
-                    best = score
-                    bestX = ox
-                    bestY = oy
-                    bestAngle = angle
+        if (stars.size < 8) return
+        val centerX = (w - 1) / 2.0
+        val centerY = (h - 1) / 2.0
+        val c = cos(rotationRadians)
+        val s = sin(rotationRadians)
+
+        // Match each reference star near its last predicted position. Searching
+        // locally rather than rescanning only ±10 px allows cumulative drift to
+        // be followed without losing the original reference coordinate system.
+        val matches = ArrayList<DoubleArray>()
+        for ((refX, refY) in stars) {
+            val rx = refX - centerX
+            val ry = refY - centerY
+            val predictedX = centerX + rx * c - ry * s + dx
+            val predictedY = centerY + rx * s + ry * c + dy
+            val px0 = predictedX.roundToInt()
+            val py0 = predictedY.roundToInt()
+            var bestX = -1
+            var bestY = -1
+            var bestValue = Int.MIN_VALUE
+            for (oy in -20..20 step 2) for (ox in -20..20 step 2) {
+                val x = px0 + ox
+                val y = py0 + oy
+                if (x < 4 || y < 4 || x >= w - 4 || y >= h - 4) continue
+                val value = block(x, y, px)
+                if (value > bestValue) {
+                    bestValue = value
+                    bestX = x
+                    bestY = y
                 }
             }
+            if (bestX < 0) continue
+
+            // Sub-pixel centroid from a small same-phase neighbourhood. A local
+            // floor suppresses background while retaining faint stellar profiles.
+            val samples = ArrayList<Triple<Double, Double, Double>>()
+            val floor = minOf(
+                block(bestX - 4, bestY, px), block(bestX + 4, bestY, px),
+                block(bestX, bestY - 4, px), block(bestX, bestY + 4, px)
+            )
+            var weightSum = 0.0
+            var centroidX = 0.0
+            var centroidY = 0.0
+            for (oy in -4..4 step 2) for (ox in -4..4 step 2) {
+                val x = bestX + ox
+                val y = bestY + oy
+                val weight = (block(x, y, px) - floor).coerceAtLeast(0).toDouble()
+                if (weight > 0.0) {
+                    weightSum += weight
+                    centroidX += x * weight
+                    centroidY += y * weight
+                }
+            }
+            if (weightSum > 0.0 && bestValue > floor + 5) {
+                matches.add(doubleArrayOf(refX.toDouble(), refY.toDouble(),
+                    centroidX / weightSum, centroidY / weightSum))
+            }
         }
-        dx = bestX
-        dy = bestY
-        rotationRadians = bestAngle
+        if (matches.size < 8) return
+
+        // Robust 2-D similarity fit (rotation + translation). Trim mismatches
+        // after a first fit so clouds, hot pixels, and false peaks cannot pull
+        // the whole stack away from the true stellar field.
+        fun fit(points: List<DoubleArray>): DoubleArray? {
+            if (points.size < 6) return null
+            val mx = points.map { it[0] }.average()
+            val my = points.map { it[1] }.average()
+            val nx = points.map { it[2] }.average()
+            val ny = points.map { it[3] }.average()
+            var aa = 0.0
+            var bb = 0.0
+            var denom = 0.0
+            for (p in points) {
+                val x = p[0] - mx
+                val y = p[1] - my
+                val u = p[2] - nx
+                val v = p[3] - ny
+                aa += x * u + y * v
+                bb += x * v - y * u
+                denom += x * x + y * y
+            }
+            if (denom < 1.0) return null
+            aa /= denom
+            bb /= denom
+            val scale = kotlin.math.sqrt(aa * aa + bb * bb)
+            if (!scale.isFinite() || scale !in 0.97..1.03) return null
+            aa /= scale
+            bb /= scale
+            val tx = nx - (aa * mx - bb * my)
+            val ty = ny - (bb * mx + aa * my)
+            return doubleArrayOf(aa, bb, tx, ty)
+        }
+        val initial = fit(matches) ?: return
+        fun residual(p: DoubleArray, model: DoubleArray): Double {
+            val x = model[0] * p[0] - model[1] * p[1] + model[2]
+            val y = model[1] * p[0] + model[0] * p[1] + model[3]
+            return kotlin.math.hypot(x - p[2], y - p[3])
+        }
+        val errors = matches.map { residual(it, initial) }.sorted()
+        val medianError = errors[errors.size / 2]
+        val cutoff = maxOf(2.5, medianError * 2.5)
+        val inliers = matches.filter { residual(it, initial) <= cutoff }
+        val model = fit(inliers) ?: return
+        if (inliers.size < maxOf(8, stars.size / 4)) return
+
+        val fittedScale = kotlin.math.sqrt(model[0] * model[0] + model[1] * model[1])
+        if (fittedScale !in 0.97..1.03) return
+        rotationRadians = kotlin.math.atan2(model[1], model[0])
+        dx = (model[0] * centerX - model[1] * centerY + model[2] - centerX).roundToInt()
+        dy = (model[1] * centerX + model[0] * centerY + model[3] - centerY).roundToInt()
     }
 
     private fun saveDng(sum: IntArray, w: Int, h: Int, n: Int, brighten: Boolean, result: TotalCaptureResult): String {
