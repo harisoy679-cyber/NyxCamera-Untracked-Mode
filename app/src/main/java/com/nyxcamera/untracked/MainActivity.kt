@@ -650,17 +650,33 @@ private fun CameraScreen() {
                         .coerceIn(8.0, 75.0)
                     val halfAlt = ((camera?.verticalFieldOfViewDegrees ?: 48.0) / 2.0)
                         .coerceIn(8.0, 75.0)
-                    val opticalCenterAz = if (manualSkyMode && !sensorAvailable) manualSkyAzimuth else ((skyAzimuth + opticalAzOffset + 360f) % 360f)
-                    val opticalCenterAlt = if (manualSkyMode && !sensorAvailable) manualSkyAltitude else (skyAltitude + opticalAltOffset).coerceIn(-90f, 90f)
+                    val opticalCenterAz = if (manualSkyMode && !sensorAvailable) manualSkyAzimuth.toDouble() else ((skyAzimuth + opticalAzOffset + 360f) % 360f).toDouble()
+                    val opticalCenterAlt = if (manualSkyMode && !sensorAvailable) manualSkyAltitude.toDouble() else (skyAltitude + opticalAltOffset).coerceIn(-90f, 90f).toDouble()
+                    // Gnomonic projection keeps the sky geometry coherent across wide
+                    // fields instead of stretching azimuth/altitude linearly.
+                    val centerAzRad = Math.toRadians(opticalCenterAz)
+                    val centerAltRad = Math.toRadians(opticalCenterAlt)
+                    val halfWidth = kotlin.math.tan(Math.toRadians(halfAz))
+                    val halfHeight = kotlin.math.tan(Math.toRadians(halfAlt))
+                    fun project(azimuth: Double, altitude: Double): Offset? {
+                        val az = Math.toRadians(azimuth)
+                        val alt = Math.toRadians(altitude)
+                        val delta = ((az - centerAzRad + 3.0 * Math.PI) % (2.0 * Math.PI)) - Math.PI
+                        val cosCenter = kotlin.math.sin(centerAltRad) * kotlin.math.sin(alt) +
+                            kotlin.math.cos(centerAltRad) * kotlin.math.cos(alt) * kotlin.math.cos(delta)
+                        if (cosCenter <= 0.001) return null
+                        val x = kotlin.math.cos(alt) * kotlin.math.sin(delta) / cosCenter
+                        val y = (kotlin.math.cos(centerAltRad) * kotlin.math.sin(alt) -
+                            kotlin.math.sin(centerAltRad) * kotlin.math.cos(alt) * kotlin.math.cos(delta)) / cosCenter
+                        if (kotlin.math.abs(x) > halfWidth || kotlin.math.abs(y) > halfHeight) return null
+                        return Offset(
+                            size.width * (0.5 + x / (2.0 * halfWidth)).toFloat(),
+                            size.height * (0.5 - y / (2.0 * halfHeight)).toFloat()
+                        )
+                    }
                     val projected = com.nyxcamera.untracked.sky.SkyCatalog.stars.associate { star ->
                         val (az, alt) = com.nyxcamera.untracked.sky.SkyCatalog.horizontal(star, now, latitude, longitude)
-                        val deltaAz = ((az - opticalCenterAz + 540.0) % 360.0) - 180.0
-                        val deltaAlt = alt - opticalCenterAlt
-                        val point = if (kotlin.math.abs(deltaAz) <= halfAz && kotlin.math.abs(deltaAlt) <= halfAlt) {
-                            Offset(size.width * (0.5 + deltaAz / (2.0 * halfAz)).toFloat(),
-                                size.height * (0.5 - deltaAlt / (2.0 * halfAlt)).toFloat())
-                        } else null
-                        star.name to point
+                        star.name to project(az, alt)
                     }
                     // Draw catalog stars as actual points; brighter stars receive larger markers.
                     val starPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -687,16 +703,9 @@ private fun CameraScreen() {
                             segment.ra1Hours, segment.dec1Degrees, now, latitude, longitude)
                         val (az2, alt2) = com.nyxcamera.untracked.sky.SkyCatalog.horizontal(
                             segment.ra2Hours, segment.dec2Degrees, now, latitude, longitude)
-                        val da1 = ((az1 - opticalCenterAz + 540.0) % 360.0) - 180.0
-                        val da2 = ((az2 - opticalCenterAz + 540.0) % 360.0) - 180.0
-                        if (kotlin.math.abs(da1) <= halfAz && kotlin.math.abs(alt1 - opticalCenterAlt) <= halfAlt &&
-                            kotlin.math.abs(da2) <= halfAz && kotlin.math.abs(alt2 - opticalCenterAlt) <= halfAlt) {
-                            val a = Offset(size.width * (0.5 + da1 / (2.0 * halfAz)).toFloat(),
-                                size.height * (0.5 - (alt1 - opticalCenterAlt) / (2.0 * halfAlt)).toFloat())
-                            val b = Offset(size.width * (0.5 + da2 / (2.0 * halfAz)).toFloat(),
-                                size.height * (0.5 - (alt2 - opticalCenterAlt) / (2.0 * halfAlt)).toFloat())
-                            Triple(segment.name, a, b)
-                        } else null
+                        val a = project(az1, alt1)
+                        val b = project(az2, alt2)
+                        if (a != null && b != null) Triple(segment.name, a, b) else null
                     }
                     visibleSegments.forEach { (_, a, b) ->
                         drawLine(Color(0xFFFFD36A).copy(alpha = 0.72f), a, b, strokeWidth = 1.0.dp.toPx())
