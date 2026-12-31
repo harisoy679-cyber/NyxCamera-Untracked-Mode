@@ -397,8 +397,13 @@ class CameraController(private val context: Context, lens: Int = 0) {
             DngCreator(chars, result).use { creator ->
                 creator.setOrientation(rotation)
                 // Simpan preview kecil di dalam DNG tanpa mengubah sampel RAW sensor.
-                creator.setThumbnail(makeDngThumbnail(small))
-                creator.writeImage(stream, image)
+                val dngPreview = makeDngThumbnail(small)
+                try {
+                    creator.setThumbnail(dngPreview)
+                    creator.writeImage(stream, image)
+                } finally {
+                    dngPreview.recycle()
+                }
             }
         }
         thumbnail = rotateThumbnail(small)
@@ -816,9 +821,11 @@ class CameraController(private val context: Context, lens: Int = 0) {
             DngCreator(chars, result).use { creator ->
                 creator.setOrientation(rotation)
                 // Preview DNG hanya metadata tampilan; data Bayer 16-bit tetap ditulis apa adanya.
-                creator.setThumbnail(makeDngThumbnail(small))
-                // Piksel dibuat saat ditulis, jadi tidak perlu salinan seukuran gambar di RAM.
-                var position = 0L
+                val dngPreview = makeDngThumbnail(small)
+                try {
+                    creator.setThumbnail(dngPreview)
+                    // Piksel dibuat saat ditulis, jadi tidak perlu salinan seukuran gambar di RAM.
+                    var position = 0L
                 val pixels = object : java.io.InputStream() {
                     override fun read(): Int {
                         if (position >= w * h * 2L) return -1
@@ -848,7 +855,11 @@ class CameraController(private val context: Context, lens: Int = 0) {
                         return count
                     }
                 }
-                it.writeInputStream(stream, Size(w, h), pixels, 0) }
+                    it.writeInputStream(stream, Size(w, h), pixels, 0)
+                } finally {
+                    dngPreview.recycle()
+                }
+            }
         }
         thumbnail = rotateThumbnail(small)
         return saved
@@ -953,10 +964,9 @@ class CameraController(private val context: Context, lens: Int = 0) {
             }
             val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
             try {
-                (context.contentResolver.openOutputStream(uri)
-                    ?: throw IllegalStateException("Berkas tidak dapat dibuka")).use { output ->
-                    CountingOutputStream(output).use(write)
-                }
+                val output = context.contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Berkas tidak dapat dibuka")
+                CountingOutputStream(output).use(write)
             } catch (e: Throwable) {
                 context.contentResolver.delete(uri, null, null)
                 throw e
@@ -968,7 +978,7 @@ class CameraController(private val context: Context, lens: Int = 0) {
             if (!dir.exists() && !dir.mkdirs()) throw IllegalStateException("Folder penyimpanan tidak dapat dibuat")
             val file = File(dir, name)
             try {
-                file.outputStream().use { output -> CountingOutputStream(output).use(write) }
+                CountingOutputStream(file.outputStream()).use(write)
             } catch (e: Throwable) {
                 file.delete()
                 throw e
