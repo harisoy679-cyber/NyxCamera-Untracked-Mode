@@ -23,6 +23,9 @@ class SkyOrientationSensor(
     private var hasGravity = false
     private var hasMagnetic = false
     private var accuracy = SensorManager.SENSOR_STATUS_UNRELIABLE
+    private var hasFilteredOrientation = false
+    private var filteredAzimuth = 0f
+    private var filteredAltitude = 0f
     private val rotationVector = manager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
     // This virtual sensor fuses accelerometer + magnetometer and does not need a gyroscope.
     private val geomagneticRotationVector = manager.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
@@ -112,7 +115,18 @@ class SkyOrientationSensor(
         if (azimuth < 0f) azimuth += 360f
         val altitude = Math.toDegrees(kotlin.math.asin(up.coerceIn(-1.0, 1.0)))
             .toFloat().coerceIn(-90f, 90f)
-        onOrientation(azimuth, altitude, accuracy)
+        if (!hasFilteredOrientation) {
+            filteredAzimuth = azimuth
+            filteredAltitude = altitude
+            hasFilteredOrientation = true
+        } else {
+            // Smooth the shortest circular azimuth path so crossing north (359° → 0°)
+            // does not cause a long spin or a sudden jump in the sky overlay.
+            val delta = ((azimuth - filteredAzimuth + 540f) % 360f) - 180f
+            filteredAzimuth = (filteredAzimuth + 0.22f * delta + 360f) % 360f
+            filteredAltitude += 0.22f * (altitude - filteredAltitude)
+        }
+        onOrientation(filteredAzimuth, filteredAltitude, accuracy)
     }
 
     private fun smooth(target: FloatArray, values: FloatArray) {
