@@ -270,7 +270,7 @@ private fun CameraScreen() {
         if (saving != null) {
         saving.onSaved = { message ->
             Handler(Looper.getMainLooper()).post {
-                if (!busy) status = message
+                if (!busy || status.startsWith("Foto diambil • menyimpan DNG")) status = message
                 saving.lastSavedUri?.let { uri ->
                     lastPhotoUri = uri
                     prefs.edit().putString("last_saved_uri", uri.toString()).apply()
