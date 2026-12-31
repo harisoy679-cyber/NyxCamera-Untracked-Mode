@@ -681,8 +681,20 @@ class CameraController(private val context: Context, lens: Int = 0) {
                             for (x in 0 until w) {
                                 val rx = x - centerX
                                 val ry = y - centerY
-                                val sourceX = (centerX + rx * cosR - ry * sinR + dx).roundToInt()
-                                val sourceY = (centerY + rx * sinR + ry * cosR + dy).roundToInt()
+                                var sourceX = (centerX + rx * cosR - ry * sinR + dx).roundToInt()
+                                var sourceY = (centerY + rx * sinR + ry * cosR + dy).roundToInt()
+                                if (sourceX !in 0 until w || sourceY !in 0 until h) continue
+
+                                // RAW_SENSOR masih berupa mosaik Bayer. Rotasi subpiksel
+                                // dapat memindahkan sampel R ke posisi G/B (atau sebaliknya),
+                                // sehingga stacking menghasilkan warna palsu. Paksa koordinat
+                                // sumber tetap pada fase CFA yang sama dengan piksel tujuan.
+                                if ((sourceX and 1) != (x and 1)) {
+                                    sourceX += if (sourceX + 1 < w) 1 else -1
+                                }
+                                if ((sourceY and 1) != (y and 1)) {
+                                    sourceY += if (sourceY + 1 < h) 1 else -1
+                                }
                                 if (sourceX !in 0 until w || sourceY !in 0 until h) continue
                                 val sourceRow = base + sourceY * rowStride
                                 val offset = sourceRow + sourceX * pixelStride
