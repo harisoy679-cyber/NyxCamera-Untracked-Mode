@@ -877,6 +877,12 @@ class CameraController(private val context: Context, lens: Int = 0) {
             val ty = ny - (bb * mx + aa * my)
             return doubleArrayOf(aa, bb, tx, ty)
         }
+        fun residual(p: DoubleArray, model: DoubleArray): Double {
+            val x = model[0] * p[0] - model[1] * p[1] + model[2]
+            val y = model[1] * p[0] + model[0] * p[1] + model[3]
+            return kotlin.math.hypot(x - p[2], y - p[3])
+        }
+
         // RANSAC: jangan biarkan beberapa peak salah/hot pixel menggeser
         // estimasi awal. Setiap pasangan korespondensi menghasilkan kandidat
         // transformasi similarity; kandidat dinilai terhadap seluruh match.
