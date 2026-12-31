@@ -557,12 +557,14 @@ private fun CameraScreen() {
                             else "Izinkan lokasi agar posisi bintang dapat dihitung.",
                             color = if (skyLatitude != null && skyLongitude != null) accent else Color(0xFFFF8A65),
                             fontSize = 12.sp)
-                        if (manualSkyMode) {
+                        if (!sensorAvailable) {
                             Text("Arah manual • AZ ${"%.1f".format(manualSkyAzimuth)}° • ALT ${"%.1f".format(manualSkyAltitude)}°", color = textColor, fontSize = 11.sp)
-                            Text("Azimut", color = textColor, fontSize = 11.sp)
+                            Text("Tanpa kompas, arah horizontal tidak dapat mengikuti putaran HP. Atur arah kamera secara manual; peta akan tetap mengacu pada arah ini.", color = Color(0xFFFFC978), fontSize = 11.sp)
+                            Text("Azimut (arah kompas)", color = textColor, fontSize = 11.sp)
                             Slider(value = manualSkyAzimuth, onValueChange = { manualSkyAzimuth = it }, valueRange = 0f..359.9f)
                             Text("Ketinggian kamera", color = textColor, fontSize = 11.sp)
                             Slider(value = manualSkyAltitude, onValueChange = { manualSkyAltitude = it }, valueRange = -90f..90f)
+                            if (!manualSkyMode) Text("Pilih bintang yang sedang dipusatkan lalu tekan TETAPKAN ARAH AWAL untuk mengisi perkiraan azimut dan ketinggian.", color = textColor.copy(alpha = 0.75f), fontSize = 10.sp)
                         }
                         if (sensorAvailable) Text(
                             if (calibrationStable) "Arah stabil • ${recentCalibrationSamples.size} sampel • simpangan AZ ${"%.1f".format(azimuthSpread)}° / ALT ${"%.1f".format(altitudeSpread)}°"
@@ -753,11 +755,11 @@ private fun CameraScreen() {
                     }
                 }
                 if (skyGuide) Text(
-                    "SKY GUIDE • " + (if (manualSkyMode && !sensorAvailable) "MANUAL AZ ${"%.0f".format(manualSkyAzimuth)}° ALT ${"%.0f".format(manualSkyAltitude)}°" else "AZ ${"%.0f".format(skyAzimuth)}° ALT ${"%.0f".format(skyAltitude)}°") +
-                        if (!sensorAvailable && !manualSkyMode) " • SENSOR TIDAK TERSEDIA ($sensorDiagnostic) • ATUR ARAH"
+                    "SKY GUIDE • " + (if (!sensorAvailable) "MANUAL AZ ${"%.0f".format(manualSkyAzimuth)}° ALT ${"%.0f".format(manualSkyAltitude)}°" else "AZ ${"%.0f".format(skyAzimuth)}° ALT ${"%.0f".format(skyAltitude)}°") +
+                        if (!sensorAvailable && !manualSkyMode) " • $sensorDiagnostic • ATUR ARAH"
                         else if (!locationPermissionGranted) " • IZINKAN LOKASI"
                         else if (skyLatitude == null || skyLongitude == null) " • MENUNGGU GPS"
-                        else if (manualSkyMode && !sensorAvailable) " • ARAH MANUAL"
+                        else if (!sensorAvailable) " • ARAH MANUAL • TIDAK MENGIKUTI GERAKAN HP"
                         else if (sensorAccuracy == android.hardware.SensorManager.SENSOR_STATUS_UNRELIABLE) " • KOMPAS PERLU KALIBRASI"
                         else if (sensorFallback) " • SENSOR TANPA GYRO" else "",
                     color = accent, fontSize = 10.sp,
