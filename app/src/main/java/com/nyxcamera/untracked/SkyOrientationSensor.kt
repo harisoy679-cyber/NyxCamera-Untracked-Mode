@@ -26,6 +26,7 @@ class SkyOrientationSensor(
     private var hasFilteredOrientation = false
     private var filteredAzimuth = 0f
     private var filteredAltitude = 0f
+    private val gyroscope = manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
     private val rotationVector = manager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
     // This virtual sensor fuses accelerometer + magnetometer and does not need a gyroscope.
     private val geomagneticRotationVector = manager.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
@@ -33,11 +34,16 @@ class SkyOrientationSensor(
     private val magnetometer = manager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
     @Suppress("DEPRECATION")
     private val legacyOrientation = manager.getDefaultSensor(Sensor.TYPE_ORIENTATION)
-    private val selectedVector = rotationVector ?: geomagneticRotationVector
+    // On phones without a gyroscope, prefer the explicitly geomagnetic vector.
+    // It is designed to work from accelerometer + magnetometer alone.
+    private val selectedVector = if (gyroscope == null) {
+        geomagneticRotationVector ?: rotationVector
+    } else rotationVector ?: geomagneticRotationVector
     val available: Boolean get() = selectedVector != null ||
         (accelerometer != null && magnetometer != null) || legacyOrientation != null
-    val usingFallback: Boolean get() = rotationVector == null
+    val usingFallback: Boolean get() = gyroscope == null || rotationVector == null
     val diagnostic: String get() = buildList {
+        add(if (gyroscope != null) "GYRO" else "NO-GYRO")
         add(if (rotationVector != null) "ROT" else "NO-ROT")
         add(if (geomagneticRotationVector != null) "GEO" else "NO-GEO")
         add(if (accelerometer != null) "ACC" else "NO-ACC")
@@ -46,19 +52,25 @@ class SkyOrientationSensor(
     }.joinToString(" ")
 
     fun start(): Boolean {
-        if (selectedVector != null) {
-            return manager.registerListener(this, selectedVector, SensorManager.SENSOR_DELAY_GAME)
-        } else if (accelerometer != null && magnetometer != null) {
+        // Try the best fused source first. If registration fails, do not give up:
+        // explicitly register accelerometer + magnetometer as the no-gyro path.
+        if (selectedVector != null && manager.registerListener(
+                this, selectedVector, SensorManager.SENSOR_DELAY_GAME
+            )) return true
+
+        manager.unregisterListener(this)
+        if (accelerometer != null && magnetometer != null) {
             val a = manager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_GAME)
             val m = manager.registerListener(this, magnetometer, SensorManager.SENSOR_DELAY_GAME)
-            return a && m
-        } else {
-            // Last-resort compatibility path for devices exposing only Android's
-            // deprecated fused orientation sensor.
-            return legacyOrientation?.let {
-                manager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
-            } ?: false
+            if (a && m) return true
+            manager.unregisterListener(this)
         }
+
+        // Last-resort compatibility path for devices exposing only Android's
+        // deprecated fused orientation sensor.
+        return legacyOrientation?.let {
+            manager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+        } ?: false
     }
 
     fun stop() { manager.unregisterListener(this) }
