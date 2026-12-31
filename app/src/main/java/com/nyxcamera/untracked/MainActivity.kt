@@ -763,7 +763,7 @@ private fun CameraScreen() {
                     // In no-compass mode, the calibrated sky projection is corrected by the relative visual star-field transform.
                     // A rightward star shift means the camera moved left; a downward shift means it tilted upward.
                     val opticalCenterAz = if (manualSkyMode && !sensorAvailable) (manualSkyAzimuth + 360.0) % 360.0 else ((skyAzimuth + opticalAzOffset + 360f) % 360f).toDouble()
-                    val opticalCenterAlt = if (manualSkyMode && !sensorAvailable) manualSkyAltitude.coerceIn(-90.0, 90.0) else (skyAltitude + opticalAltOffset).coerceIn(-90f, 90f).toDouble()
+                    val opticalCenterAlt = if (manualSkyMode && !sensorAvailable) manualSkyAltitude.coerceIn(-90f, 90f).toDouble() else (skyAltitude + opticalAltOffset).coerceIn(-90f, 90f).toDouble()
                     // Gnomonic projection keeps the sky geometry coherent across wide
                     // fields instead of stretching azimuth/altitude linearly.
                     val centerAzRad = Math.toRadians(opticalCenterAz)
@@ -783,7 +783,7 @@ private fun CameraScreen() {
                         if (kotlin.math.abs(x) > halfWidth || kotlin.math.abs(y) > halfHeight) return null
                         val rawX = size.width * (0.5 + x / (2.0 * halfWidth)).toFloat()
                         val rawY = size.height * (0.5 - y / (2.0 * halfHeight)).toFloat()
-                        if (manualSkyMode && !sensorAvailable && visualTrackReliable) {
+                        return if (manualSkyMode && !sensorAvailable && visualTrackReliable) {
                             val dx = rawX - size.width * 0.5f
                             val dy = rawY - size.height * 0.5f
                             val cs = kotlin.math.cos(visualRotation)
