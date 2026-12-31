@@ -965,7 +965,7 @@ private fun CameraScreen() {
                                                 ring.animateTo(1f, tween(exposureMs, easing = LinearEasing))
                                             }
                                             status = withContext(Dispatchers.IO) {
-                                                if (untrackedMode) current.capture(speeds[speed], iso.toInt(), focus, brighten) { frame, total ->
+                                                if (untrackedMode) current.capture(speeds[speed], iso.toInt(), focus, brighten, true) { frame, total ->
                                                     Handler(Looper.getMainLooper()).post {
                                                         status = "Frame $frame/$total, jangan gerakkan HP"
                                                     }
@@ -1031,7 +1031,7 @@ private fun CameraScreen() {
                                             else current.capture(speeds[speed], iso.toInt(), focus, brighten) { frame, frames ->
                                                 Handler(Looper.getMainLooper()).post { if (running) status = "Mode biasa • frame $frame/$frames" }
                                             }
-                                        } else current.capture(speeds[speed], iso.toInt(), focus, brighten) { frame, frames ->
+                                        } else current.capture(speeds[speed], iso.toInt(), focus, brighten, true) { frame, frames ->
                                             Handler(Looper.getMainLooper()).post { if (running) status = "$label • frame $frame/$frames" }
                                         }
                                     }
