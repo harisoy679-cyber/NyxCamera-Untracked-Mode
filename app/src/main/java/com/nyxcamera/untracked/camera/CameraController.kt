@@ -855,7 +855,7 @@ class CameraController(private val context: Context, lens: Int = 0) {
                         return count
                     }
                 }
-                    it.writeInputStream(stream, Size(w, h), pixels, 0)
+                    creator.writeInputStream(stream, Size(w, h), pixels, 0)
                 } finally {
                     dngPreview.recycle()
                 }
