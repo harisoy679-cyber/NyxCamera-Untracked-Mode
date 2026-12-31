@@ -808,7 +808,7 @@ class CameraController(private val context: Context, lens: Int = 0) {
             for (oy in -20..20 step 2) for (ox in -20..20 step 2) {
                 val x = px0 + ox
                 val y = py0 + oy
-                if (x < 4 || y < 4 || x >= w - 4 || y >= h - 4) continue
+                if (x < 6 || y < 6 || x >= w - 6 || y >= h - 6) continue
                 val value = block(x, y, px)
                 if (value > bestValue) {
                     bestValue = value
