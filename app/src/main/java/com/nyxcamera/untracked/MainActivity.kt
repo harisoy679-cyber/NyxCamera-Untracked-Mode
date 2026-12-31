@@ -164,6 +164,25 @@ private fun CameraScreen() {
     // Circular averaging avoids the 359°/0° azimuth wraparound error.
     val calibrationSamples = remember { java.util.concurrent.CopyOnWriteArrayList<Pair<Float, Float>>() }
 
+    val calibrationVisibleStars = remember(opticalCalibrationDialog, skyLatitude, skyLongitude) {
+        val now = System.currentTimeMillis()
+        if (skyLatitude != null && skyLongitude != null) {
+            com.nyxcamera.untracked.sky.SkyCatalog.stars.map { star ->
+                val horizontal = com.nyxcamera.untracked.sky.SkyCatalog.horizontal(
+                    star, now, skyLatitude!!, skyLongitude!!)
+                Triple(star, horizontal.first, horizontal.second)
+            }.filter { it.third > 5.0 && it.first.magnitude <= 2.5 }
+                .sortedWith(compareBy<Triple<com.nyxcamera.untracked.sky.SkyPoint, Double, Double>> { it.first.magnitude }.thenByDescending { it.third })
+        } else emptyList()
+    }
+    val selectedCalibrationTarget = remember(calibrationVisibleStars, calibrationStar) {
+        calibrationVisibleStars.firstOrNull { it.first.name == calibrationStar } ?: calibrationVisibleStars.firstOrNull()
+    }
+    fun compassDirection(azimuth: Double): String {
+        val directions = listOf("Utara", "Timur Laut", "Timur", "Tenggara", "Selatan", "Barat Daya", "Barat", "Barat Laut")
+        return directions[(kotlin.math.round(((azimuth % 360.0 + 360.0) % 360.0) / 45.0).toInt()) % 8]
+    }
+
     val scope = rememberCoroutineScope()
     val locationManager = remember(context) { context.getSystemService(android.content.Context.LOCATION_SERVICE) as LocationManager }
     val locationPermissionRequest = rememberLauncherForActivityResult(
@@ -232,23 +251,7 @@ private fun CameraScreen() {
                 skyAzimuth = azimuth
                 skyAltitude = altitude
                 sensorAccuracy = accuracy
-                val calibrationNow = System.currentTimeMillis()
-        val calibrationVisibleStars = if (skyLatitude != null && skyLongitude != null) {
-            com.nyxcamera.untracked.sky.SkyCatalog.stars.map { star ->
-                val horizontal = com.nyxcamera.untracked.sky.SkyCatalog.horizontal(
-                    star, calibrationNow, skyLatitude!!, skyLongitude!!)
-                Triple(star, horizontal.first, horizontal.second)
-            }.filter { it.third > 5.0 && it.first.magnitude <= 2.5 }
-                .sortedWith(compareBy<Triple<com.nyxcamera.untracked.sky.SkyPoint, Double, Double>> { it.first.magnitude }.thenByDescending { it.third })
-        } else emptyList()
-        val selectedCalibrationTarget = calibrationVisibleStars.firstOrNull { it.first.name == calibrationStar }
-            ?: calibrationVisibleStars.firstOrNull()
-        fun compassDirection(azimuth: Double): String {
-            val directions = listOf("Utara", "Timur Laut", "Timur", "Tenggara", "Selatan", "Barat Daya", "Barat", "Barat Laut")
-            return directions[(kotlin.math.round(((azimuth % 360.0 + 360.0) % 360.0) / 45.0).toInt()) % 8]
-        }
-
-        if (opticalCalibrationDialog) {
+                if (opticalCalibrationDialog) {
                     calibrationSamples.add(azimuth to altitude)
                     while (calibrationSamples.size > 60) calibrationSamples.removeAt(0)
                 }
