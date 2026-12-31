@@ -396,6 +396,8 @@ class CameraController(private val context: Context, lens: Int = 0) {
         val saved = save("dng", "image/x-adobe-dng") { stream ->
             DngCreator(chars, result).use { creator ->
                 creator.setOrientation(rotation)
+                // Simpan preview kecil di dalam DNG tanpa mengubah sampel RAW sensor.
+                creator.setThumbnail(makeDngThumbnail(small))
                 creator.writeImage(stream, image)
             }
         }
@@ -811,7 +813,11 @@ class CameraController(private val context: Context, lens: Int = 0) {
         }
         val small = makeRawThumbnail(w, h, ::value, black, white, result)
         val saved = save("dng", "image/x-adobe-dng") { stream ->
-            DngCreator(chars, result).use { it.setOrientation(rotation); // Piksel dibuat saat ditulis, jadi tidak perlu salinan seukuran gambar di RAM.
+            DngCreator(chars, result).use { creator ->
+                creator.setOrientation(rotation)
+                // Preview DNG hanya metadata tampilan; data Bayer 16-bit tetap ditulis apa adanya.
+                creator.setThumbnail(makeDngThumbnail(small))
+                // Piksel dibuat saat ditulis, jadi tidak perlu salinan seukuran gambar di RAM.
                 var position = 0L
                 val pixels = object : java.io.InputStream() {
                     override fun read(): Int {
@@ -896,6 +902,16 @@ class CameraController(private val context: Context, lens: Int = 0) {
         return bitmap
     }
 
+    /** Preview DNG dibatasi 256 px agar metadata tidak membengkakkan file. */
+    private fun makeDngThumbnail(bitmap: Bitmap): Bitmap {
+        val maxSide = maxOf(bitmap.width, bitmap.height)
+        if (maxSide <= 256) return bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        val scale = 256.0 / maxSide
+        val width = (bitmap.width * scale).toInt().coerceAtLeast(1)
+        val height = (bitmap.height * scale).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(bitmap, width, height, true)
+    }
+
     private fun rotateThumbnail(bitmap: Bitmap): Bitmap {
         val degrees = (chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0).toFloat()
         if (degrees == 0f) return bitmap
@@ -916,6 +932,19 @@ class CameraController(private val context: Context, lens: Int = 0) {
 
     private fun save(ext: String, mime: String, write: (OutputStream) -> Unit): String {
         val name = "Nyx_${System.currentTimeMillis()}.$ext"
+        var writtenBytes = 0L
+        class CountingOutputStream(private val target: OutputStream) : OutputStream() {
+            override fun write(value: Int) {
+                target.write(value)
+                writtenBytes++
+            }
+            override fun write(buffer: ByteArray, offset: Int, length: Int) {
+                target.write(buffer, offset, length)
+                writtenBytes += length
+            }
+            override fun flush() = target.flush()
+            override fun close() = target.close()
+        }
         if (Build.VERSION.SDK_INT >= 29) {
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
@@ -925,7 +954,9 @@ class CameraController(private val context: Context, lens: Int = 0) {
             val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
             try {
                 (context.contentResolver.openOutputStream(uri)
-                    ?: throw IllegalStateException("Berkas tidak dapat dibuka")).use(write)
+                    ?: throw IllegalStateException("Berkas tidak dapat dibuka")).use { output ->
+                    CountingOutputStream(output).use(write)
+                }
             } catch (e: Throwable) {
                 context.contentResolver.delete(uri, null, null)
                 throw e
@@ -937,14 +968,15 @@ class CameraController(private val context: Context, lens: Int = 0) {
             if (!dir.exists() && !dir.mkdirs()) throw IllegalStateException("Folder penyimpanan tidak dapat dibuat")
             val file = File(dir, name)
             try {
-                file.outputStream().use(write)
+                file.outputStream().use { output -> CountingOutputStream(output).use(write) }
             } catch (e: Throwable) {
                 file.delete()
                 throw e
             }
             lastSavedUri = Uri.fromFile(file)
         }
-        return "Tersimpan: $name"
+        val sizeMb = writtenBytes / (1024.0 * 1024.0)
+        return "Tersimpan: $name • %.1f MB".format(sizeMb)
     }
 
     fun close() {
