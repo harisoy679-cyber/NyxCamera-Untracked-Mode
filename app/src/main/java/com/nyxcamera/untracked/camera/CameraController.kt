@@ -751,21 +751,38 @@ class CameraController(private val context: Context, lens: Int = 0) {
     private fun block(x: Int, y: Int, px: (Int, Int) -> Int) =
         minOf(minOf(px(x, y), px(x + 1, y)), minOf(px(x, y + 1), px(x + 1, y + 1)))
 
+    private fun neighboursForStar(x: Int, y: Int, px: (Int, Int) -> Int): Int {
+        return (block(x - 2, y, px) + block(x + 2, y, px) +
+            block(x, y - 2, px) + block(x, y + 2, px)) / 4
+    }
+
     private fun findStars(w: Int, h: Int, px: (Int, Int) -> Int): List<Pair<Int, Int>> {
         if (w < 160 || h < 160) return emptyList()
-        // Estimate background from sparse, same-CFA 2x2 blocks to avoid letting
-        // a few bright stars or hot pixels set an excessively high threshold.
+        // Estimate both sky background and noise using sparse same-CFA samples.
+        // Median absolute deviation adapts the threshold to dark and noisy sensors.
         val background = ArrayList<Int>()
-        for (y in 64 until h - 64 step 24) for (x in 64 until w - 64 step 24)
+        for (y in 8 until h - 8 step 24) for (x in 8 until w - 8 step 24)
             background.add(block(x, y, px))
         if (background.isEmpty()) return emptyList()
         background.sort()
         val median = background[background.size / 2]
-        val threshold = median + maxOf(10, median / 3)
+        val deviations = background.map { kotlin.math.abs(it - median) }.sorted()
+        val mad = deviations[deviations.size / 2]
+        val noiseFloor = maxOf(3, (mad * 1.4826).toInt())
+        val threshold = median + maxOf(8, noiseFloor * 4)
         val candidates = ArrayList<Triple<Int, Int, Int>>()
-        for (y in 64 until h - 64 step 2) for (x in 64 until w - 64 step 2) {
+        for (y in 8 until h - 8 step 2) for (x in 8 until w - 8 step 2) {
             val value = block(x, y, px)
-            if (value > threshold) candidates.add(Triple(x, y, value))
+            if (value <= threshold) continue
+            // A star candidate must be a local peak, not merely a bright patch
+            // caused by a gradient, cloud edge, or sensor glow.
+            val neighbours = intArrayOf(
+                block(x - 2, y, px), block(x + 2, y, px),
+                block(x, y - 2, px), block(x, y + 2, px)
+            )
+            if (neighbours.all { value >= it } &&
+                value - neighbours.average() >= maxOf(4.0, noiseFloor * 1.5))
+                candidates.add(Triple(x, y, value))
         }
         // Non-maximum suppression prevents one extended/defocused star from
         // becoming many reference points and dominating the registration.
@@ -773,11 +790,11 @@ class CameraController(private val context: Context, lens: Int = 0) {
         for ((x, y, value) in candidates.sortedByDescending { it.third }) {
             if (selected.size >= 240) break
             if (selected.none { kotlin.math.abs(it.first - x) < 10 && kotlin.math.abs(it.second - y) < 10 }) {
-                // Reject isolated single-pixel hot-pixel-like peaks unless nearby
-                // same-colour samples also support the source.
-                val support = block(x - 2, y, px) + block(x + 2, y, px) +
-                    block(x, y - 2, px) + block(x, y + 2, px)
-                if (support / 4 >= median + 2 || value >= median + 4 * (threshold - median))
+                // Require a small same-colour stellar footprint. Very bright
+                // saturated stars remain eligible even when their profile is flat.
+                val support = neighboursForStar(x, y, px)
+                if (support >= median + noiseFloor * 2 ||
+                    value >= median + noiseFloor * 12)
                     selected.add(x to y)
             }
         }
