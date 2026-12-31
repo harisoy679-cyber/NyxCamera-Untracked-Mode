@@ -856,8 +856,16 @@ class CameraController(private val context: Context, lens: Int = 0) {
                 }
             }
             if (weightSum > 0.0 && bestValue > floor + 5) {
-                matches.add(doubleArrayOf(refX.toDouble(), refY.toDouble(),
-                    centroidX / weightSum, centroidY / weightSum))
+                val observedX = centroidX / weightSum
+                val observedY = centroidY / weightSum
+                // Avoid assigning two reference stars to the same bright peak.
+                // This is especially important in crowded Milky Way fields.
+                if (matches.none {
+                        kotlin.math.hypot(it[2] - observedX, it[3] - observedY) < 7.0
+                    }) {
+                    matches.add(doubleArrayOf(refX.toDouble(), refY.toDouble(),
+                        observedX, observedY))
+                }
             }
         }
         if (matches.size < 8) return
@@ -903,7 +911,11 @@ class CameraController(private val context: Context, lens: Int = 0) {
         // RANSAC: jangan biarkan beberapa peak salah/hot pixel menggeser
         // estimasi awal. Setiap pasangan korespondensi menghasilkan kandidat
         // transformasi similarity; kandidat dinilai terhadap seluruh match.
-        val sample = matches.take(120)
+        // Spread hypotheses across the field instead of testing every possible
+        // pair. This keeps RANSAC practical on entry-level phones while retaining
+        // spatial coverage; scoring still uses every accepted match.
+        val sample = if (matches.size <= 64) matches else
+            (0 until 64).map { matches[it * (matches.size - 1) / 63] }
         var bestInliers = emptyList<DoubleArray>()
         var bestError = Double.POSITIVE_INFINITY
         for (i in 0 until sample.size) {
