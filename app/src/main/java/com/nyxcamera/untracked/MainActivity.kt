@@ -232,7 +232,23 @@ private fun CameraScreen() {
                 skyAzimuth = azimuth
                 skyAltitude = altitude
                 sensorAccuracy = accuracy
-                if (opticalCalibrationDialog) {
+                val calibrationNow = System.currentTimeMillis()
+        val calibrationVisibleStars = if (skyLatitude != null && skyLongitude != null) {
+            com.nyxcamera.untracked.sky.SkyCatalog.stars.map { star ->
+                val horizontal = com.nyxcamera.untracked.sky.SkyCatalog.horizontal(
+                    star, calibrationNow, skyLatitude!!, skyLongitude!!)
+                Triple(star, horizontal.first, horizontal.second)
+            }.filter { it.third > 5.0 && it.first.magnitude <= 2.5 }
+                .sortedWith(compareBy<Triple<com.nyxcamera.untracked.sky.SkyPoint, Double, Double>> { it.first.magnitude }.thenByDescending { it.third })
+        } else emptyList()
+        val selectedCalibrationTarget = calibrationVisibleStars.firstOrNull { it.first.name == calibrationStar }
+            ?: calibrationVisibleStars.firstOrNull()
+        fun compassDirection(azimuth: Double): String {
+            val directions = listOf("Utara", "Timur Laut", "Timur", "Tenggara", "Selatan", "Barat Daya", "Barat", "Barat Laut")
+            return directions[(kotlin.math.round(((azimuth % 360.0 + 360.0) % 360.0) / 45.0).toInt()) % 8]
+        }
+
+        if (opticalCalibrationDialog) {
                     calibrationSamples.add(azimuth to altitude)
                     while (calibrationSamples.size > 60) calibrationSamples.removeAt(0)
                 }
@@ -596,20 +612,36 @@ private fun CameraScreen() {
                         Box {
                             OutlinedButton(onClick = { calibrationMenu = true }) { Text(calibrationStar, color = accent) }
                             DropdownMenu(expanded = calibrationMenu, onDismissRequest = { calibrationMenu = false }) {
-                                com.nyxcamera.untracked.sky.SkyCatalog.stars.distinctBy { it.name }.sortedBy { it.name }.forEach { star ->
-                                    DropdownMenuItem(text = { Text(star.name) }, onClick = {
-                                        calibrationStar = star.name
-                                        calibrationMenu = false
-                                    })
+                                calibrationVisibleStars.forEach { entry ->
+                                    val star = entry.first
+                                    DropdownMenuItem(
+                                        text = { Text("${star.name} • AZ ${"%.0f".format(entry.second)}° • ALT ${"%.0f".format(entry.third)}°") },
+                                        onClick = {
+                                            calibrationStar = star.name
+                                            if (!sensorAvailable) {
+                                                manualSkyAzimuth = entry.second.toFloat()
+                                                manualSkyAltitude = entry.third.toFloat()
+                                            }
+                                            calibrationMenu = false
+                                        }
+                                    )
                                 }
                             }
                         }
-                        Text(if (skyLatitude != null && skyLongitude != null)
-                            if (sensorAvailable) "Sensor dan lokasi siap. Pusatkan bintang pilihan, tahan HP stabil sebentar, lalu simpan. Pembacaan kompas dirata-ratakan."
-                            else "Mode tanpa kompas: arahkan kamera tepat ke bintang yang dipilih, lalu simpan sebagai arah awal Sky Guide."
-                            else "Izinkan lokasi agar posisi bintang dapat dihitung.",
-                            color = if (skyLatitude != null && skyLongitude != null) accent else Color(0xFFFF8A65),
-                            fontSize = 12.sp)
+                        Text(
+                            if (skyLatitude == null || skyLongitude == null) "Izinkan lokasi agar daftar bintang dan arah awal dapat dihitung."
+                            else if (selectedCalibrationTarget == null) "Tidak ada bintang katalog terang di atas 5° dari horizon saat ini. Coba lagi nanti atau pilih waktu pengamatan lain."
+                            else "Panduan bintang awal • ${selectedCalibrationTarget.first.name} berada ke arah ${compassDirection(selectedCalibrationTarget.second)} (AZ ${"%.1f".format(selectedCalibrationTarget.second)}°), ketinggian ${"%.1f".format(selectedCalibrationTarget.third)}°. Bintang di daftar berada di atas horizon; awan dan polusi cahaya tetap dapat menghalangi.",
+                            color = if (selectedCalibrationTarget != null) accent else Color(0xFFFF8A65),
+                            fontSize = 12.sp
+                        )
+                        if (selectedCalibrationTarget != null) {
+                            Text(
+                                if (sensorAvailable) "Arahkan kamera ke ${selectedCalibrationTarget.first.name}, pusatkan bintangnya di Live Preview, lalu tahan stabil untuk menyimpan kalibrasi."
+                                else "Geser AZ dan ALT ke nilai panduan di atas. Arahkan kamera hingga bintang ${selectedCalibrationTarget.first.name} berada tepat di tengah Live Preview, lalu tekan TETAPKAN ARAH AWAL.",
+                                color = textColor, fontSize = 11.sp
+                            )
+                        }
                         if (!sensorAvailable) {
                             Text("Arah manual • AZ ${"%.1f".format(manualSkyAzimuth)}° • ALT ${"%.1f".format(manualSkyAltitude)}°", color = textColor, fontSize = 11.sp)
                             Text("Tanpa kompas, arah horizontal tidak dapat mengikuti putaran HP. Atur arah kamera secara manual; peta akan tetap mengacu pada arah ini.", color = Color(0xFFFFC978), fontSize = 11.sp)
