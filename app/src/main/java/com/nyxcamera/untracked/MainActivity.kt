@@ -153,6 +153,9 @@ private fun CameraScreen() {
     var manualSkyMode by remember { mutableStateOf(prefs.getBoolean("manual_sky_mode", false)) }
     var manualSkyAzimuth by remember { mutableFloatStateOf(prefs.getFloat("manual_sky_azimuth", 0f)) }
     var manualSkyAltitude by remember { mutableFloatStateOf(prefs.getFloat("manual_sky_altitude", 35f).coerceIn(-90f, 90f)) }
+    // Collect a short stable orientation window while the optical calibration dialog is open.
+    // Circular averaging avoids the 359°/0° azimuth wraparound error.
+    val calibrationSamples = remember { java.util.concurrent.CopyOnWriteArrayList<Pair<Float, Float>>() }
 
     val scope = rememberCoroutineScope()
     val locationManager = remember(context) { context.getSystemService(android.content.Context.LOCATION_SERVICE) as LocationManager }
@@ -209,7 +212,11 @@ private fun CameraScreen() {
         }
     }
 
-    DisposableEffect(skyGuide, context) {
+    LaunchedEffect(opticalCalibrationDialog) {
+        if (opticalCalibrationDialog) calibrationSamples.clear()
+    }
+
+    DisposableEffect(skyGuide, context, opticalCalibrationDialog) {
         if (!skyGuide) {
             sensorAvailable = false
             onDispose { }
@@ -218,6 +225,10 @@ private fun CameraScreen() {
                 skyAzimuth = azimuth
                 skyAltitude = altitude
                 sensorAccuracy = accuracy
+                if (opticalCalibrationDialog) {
+                    calibrationSamples.add(azimuth to altitude)
+                    while (calibrationSamples.size > 60) calibrationSamples.removeAt(0)
+                }
             }
             sensorAvailable = sensor.available
             sensorFallback = sensor.usingFallback
@@ -527,7 +538,7 @@ private fun CameraScreen() {
                             }
                         }
                         Text(if (skyLatitude != null && skyLongitude != null)
-                            if (sensorAvailable) "Sensor dan lokasi siap. Pilih bintang yang tepat di tengah kamera untuk kalibrasi optik."
+                            if (sensorAvailable) "Sensor dan lokasi siap. Pusatkan bintang pilihan, tahan HP stabil sebentar, lalu simpan. Pembacaan kompas dirata-ratakan."
                             else "Mode tanpa kompas: arahkan kamera tepat ke bintang yang dipilih, lalu simpan sebagai arah awal Sky Guide."
                             else "Izinkan lokasi agar posisi bintang dapat dihitung.",
                             color = if (skyLatitude != null && skyLongitude != null) accent else Color(0xFFFF8A65),
@@ -551,8 +562,18 @@ private fun CameraScreen() {
                                 val target = com.nyxcamera.untracked.sky.SkyCatalog.horizontal(
                                     star, System.currentTimeMillis(), skyLatitude!!, skyLongitude!!)
                                 if (sensorAvailable) {
-                                    opticalAzOffset = (((target.first - skyAzimuth + 540.0) % 360.0) - 180.0).toFloat()
-                                    opticalAltOffset = (target.second - skyAltitude).toFloat()
+                                    // Average recent compass readings before calculating the two-axis
+                                    // optical offset. This suppresses hand jitter and magnetic noise.
+                                    val samples = calibrationSamples.takeLast(30)
+                                    val measuredAz = if (samples.size >= 5) {
+                                        val sinMean = samples.map { kotlin.math.sin(Math.toRadians(it.first.toDouble())) }.average()
+                                        val cosMean = samples.map { kotlin.math.cos(Math.toRadians(it.first.toDouble())) }.average()
+                                        (Math.toDegrees(kotlin.math.atan2(sinMean, cosMean)) + 360.0) % 360.0
+                                    } else skyAzimuth.toDouble()
+                                    val measuredAlt = if (samples.size >= 5) samples.map { it.second.toDouble() }.average()
+                                        else skyAltitude.toDouble()
+                                    opticalAzOffset = (((target.first - measuredAz + 540.0) % 360.0) - 180.0).toFloat()
+                                    opticalAltOffset = (target.second - measuredAlt).toFloat()
                                     opticalCalibrated = true
                                     manualSkyMode = false
                                 } else {
