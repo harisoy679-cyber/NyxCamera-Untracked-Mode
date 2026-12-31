@@ -877,16 +877,45 @@ class CameraController(private val context: Context, lens: Int = 0) {
             val ty = ny - (bb * mx + aa * my)
             return doubleArrayOf(aa, bb, tx, ty)
         }
-        val initial = fit(matches) ?: return
-        fun residual(p: DoubleArray, model: DoubleArray): Double {
-            val x = model[0] * p[0] - model[1] * p[1] + model[2]
-            val y = model[1] * p[0] + model[0] * p[1] + model[3]
-            return kotlin.math.hypot(x - p[2], y - p[3])
+        // RANSAC: jangan biarkan beberapa peak salah/hot pixel menggeser
+        // estimasi awal. Setiap pasangan korespondensi menghasilkan kandidat
+        // transformasi similarity; kandidat dinilai terhadap seluruh match.
+        val sample = matches.take(120)
+        var bestInliers = emptyList<DoubleArray>()
+        var bestError = Double.POSITIVE_INFINITY
+        for (i in 0 until sample.size) {
+            for (j in i + 1 until sample.size) {
+                val p = sample[i]
+                val q = sample[j]
+                val rx = q[0] - p[0]
+                val ry = q[1] - p[1]
+                val denominator = rx * rx + ry * ry
+                if (denominator < 64.0) continue
+                val ux = q[2] - p[2]
+                val uy = q[3] - p[3]
+                val a = (rx * ux + ry * uy) / denominator
+                val b = (rx * uy - ry * ux) / denominator
+                val scale = kotlin.math.sqrt(a * a + b * b)
+                if (!scale.isFinite() || scale !in 0.97..1.03) continue
+                val tx = p[2] - (a * p[0] - b * p[1])
+                val ty = p[3] - (b * p[0] + a * p[1])
+                val candidate = doubleArrayOf(a, b, tx, ty)
+                val inliers = matches.filter { residual(it, candidate) <= 3.5 }
+                if (inliers.size < bestInliers.size) continue
+                val error = inliers.sumOf { residual(it, candidate) }
+                if (inliers.size > bestInliers.size ||
+                    (inliers.size == bestInliers.size && error < bestError)) {
+                    bestInliers = inliers
+                    bestError = error
+                }
+            }
         }
-        val errors = matches.map { residual(it, initial) }.sorted()
+        if (bestInliers.size < maxOf(8, stars.size / 4)) return
+        val initial = fit(bestInliers) ?: return
+        val errors = bestInliers.map { residual(it, initial) }.sorted()
         val medianError = errors[errors.size / 2]
         val cutoff = maxOf(2.5, medianError * 2.5)
-        val inliers = matches.filter { residual(it, initial) <= cutoff }
+        val inliers = bestInliers.filter { residual(it, initial) <= cutoff }
         val model = fit(inliers) ?: return
         if (inliers.size < maxOf(8, stars.size / 4)) return
 
