@@ -140,6 +140,11 @@ private fun CameraScreen() {
     var skyLongitude by remember { mutableStateOf<Double?>(null) }
     var starAssist by remember { mutableStateOf(prefs.getBoolean("star_focus_assist", false)) }
     var starPoints by remember { mutableStateOf(emptyList<Pair<Float, Float>>()) }
+    val visualTracker = remember { SkyVisualTracker() }
+    var visualShiftX by remember { mutableFloatStateOf(0f) }
+    var visualShiftY by remember { mutableFloatStateOf(0f) }
+    var visualTrackInliers by remember { mutableIntStateOf(0) }
+    var visualTrackReliable by remember { mutableStateOf(false) }
     var focusSharpness by remember { mutableIntStateOf(0) }
     var red by remember { mutableStateOf(prefs.getBoolean("night_mode", false)) }
     var busy by remember { mutableStateOf(false) }
@@ -289,7 +294,15 @@ private fun CameraScreen() {
         if (restored != null) lastPhoto = restored
     }
 
-    LaunchedEffect(texture, starAssist) {
+    LaunchedEffect(texture, starAssist, skyGuide, sensorAvailable) {
+        val visualTrackingEnabled = skyGuide && !sensorAvailable
+        if (!starAssist && !visualTrackingEnabled) {
+            visualTracker.reset()
+            visualShiftX = 0f
+            visualShiftY = 0f
+            visualTrackInliers = 0
+            visualTrackReliable = false
+        }
         while (true) {
             texture?.takeIf { it.isAvailable }?.getBitmap(160, 120)?.let { bitmap ->
                 val bins = IntArray(32)
@@ -307,7 +320,7 @@ private fun CameraScreen() {
                     val bin = (value / 8).coerceIn(0, 31)
                     bins[bin]++
                 }
-                if (starAssist) {
+                if (starAssist || visualTrackingEnabled) {
                     var edge = 0L
                     var samples = 0
                     for (y in 1 until 119 step 2) for (x in 1 until 159 step 2) {
@@ -329,9 +342,22 @@ private fun CameraScreen() {
                         }
                         if (peak) points.add(x / 160f to y / 120f)
                     }
-                    starPoints = points.take(36)
+                    val detected = points.take(36)
+                    starPoints = if (starAssist) detected else emptyList()
+                    if (visualTrackingEnabled) {
+                        val motion = visualTracker.update(detected)
+                        visualShiftX = motion.shiftX
+                        visualShiftY = motion.shiftY
+                        visualTrackInliers = motion.inliers
+                        visualTrackReliable = motion.reliable
+                    }
                 } else {
                     starPoints = emptyList()
+                    visualTracker.reset()
+                    visualShiftX = 0f
+                    visualShiftY = 0f
+                    visualTrackInliers = 0
+                    visualTrackReliable = false
                     focusSharpness = 0
                 }
                 bitmap.recycle()
@@ -665,8 +691,12 @@ private fun CameraScreen() {
                         .coerceIn(8.0, 75.0)
                     val halfAlt = ((camera?.verticalFieldOfViewDegrees ?: 48.0) / 2.0)
                         .coerceIn(8.0, 75.0)
-                    val opticalCenterAz = if (manualSkyMode && !sensorAvailable) manualSkyAzimuth.toDouble() else ((skyAzimuth + opticalAzOffset + 360f) % 360f).toDouble()
-                    val opticalCenterAlt = if (manualSkyMode && !sensorAvailable) manualSkyAltitude.toDouble() else (skyAltitude + opticalAltOffset).coerceIn(-90f, 90f).toDouble()
+                    // In no-compass mode, visual star motion updates only the relative pointing after a known-star anchor.
+                    // A rightward star shift means the camera moved left; a downward shift means it tilted upward.
+                    val visualAzCorrection = if (manualSkyMode && !sensorAvailable && visualTrackReliable) -visualShiftX * (camera?.horizontalFieldOfViewDegrees ?: 64.0) else 0.0
+                    val visualAltCorrection = if (manualSkyMode && !sensorAvailable && visualTrackReliable) visualShiftY * (camera?.verticalFieldOfViewDegrees ?: 48.0) else 0.0
+                    val opticalCenterAz = if (manualSkyMode && !sensorAvailable) (manualSkyAzimuth + visualAzCorrection + 360.0) % 360.0 else ((skyAzimuth + opticalAzOffset + 360f) % 360f).toDouble()
+                    val opticalCenterAlt = if (manualSkyMode && !sensorAvailable) (manualSkyAltitude + visualAltCorrection).coerceIn(-90.0, 90.0) else (skyAltitude + opticalAltOffset).coerceIn(-90f, 90f).toDouble()
                     // Gnomonic projection keeps the sky geometry coherent across wide
                     // fields instead of stretching azimuth/altitude linearly.
                     val centerAzRad = Math.toRadians(opticalCenterAz)
@@ -759,7 +789,7 @@ private fun CameraScreen() {
                         if (!sensorAvailable && !manualSkyMode) " • $sensorDiagnostic • ATUR ARAH"
                         else if (!locationPermissionGranted) " • IZINKAN LOKASI"
                         else if (skyLatitude == null || skyLongitude == null) " • MENUNGGU GPS"
-                        else if (!sensorAvailable) " • ARAH MANUAL • TIDAK MENGIKUTI GERAKAN HP"
+                        else if (!sensorAvailable && visualTrackReliable) " • PELACAKAN VISUAL ${visualTrackInliers} BINTANG"\n                        else if (!sensorAvailable && visualTrackingEnabled) " • MENCARI POLA BINTANG"\n                        else if (!sensorAvailable) " • ARAH MANUAL • TIDAK MENGIKUTI GERAKAN HP"
                         else if (sensorAccuracy == android.hardware.SensorManager.SENSOR_STATUS_UNRELIABLE) " • KOMPAS PERLU KALIBRASI"
                         else if (sensorFallback) " • SENSOR TANPA GYRO" else "",
                     color = accent, fontSize = 10.sp,
