@@ -621,6 +621,11 @@ private fun CameraScreen() {
                                     // User confirms the selected catalogue star is centered in the live view.
                                     manualSkyAzimuth = target.first.toFloat()
                                     manualSkyAltitude = target.second.toFloat()
+                                    visualTracker.reset()
+                                    visualShiftX = 0f
+                                    visualShiftY = 0f
+                                    visualTrackInliers = 0
+                                    visualTrackReliable = false
                                     manualSkyMode = true
                                     opticalAzOffset = 0f
                                     opticalAltOffset = 0f
