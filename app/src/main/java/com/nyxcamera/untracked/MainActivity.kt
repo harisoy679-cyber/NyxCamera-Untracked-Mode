@@ -158,6 +158,7 @@ private fun CameraScreen() {
     var opticalCalibrated by remember { mutableStateOf(prefs.getBoolean("optical_calibrated", false)) }
     // Manual pointing fallback for devices without a usable compass/orientation sensor.
     var manualSkyMode by remember { mutableStateOf(prefs.getBoolean("manual_sky_mode", false)) }
+    var azLocked by remember { mutableStateOf(false) }
     var manualSkyAzimuth by remember { mutableFloatStateOf(prefs.getFloat("manual_sky_azimuth", 0f)) }
     var manualSkyAltitude by remember { mutableFloatStateOf(prefs.getFloat("manual_sky_altitude", 35f).coerceIn(-90f, 90f)) }
     // Collect a short stable orientation window while the optical calibration dialog is open.
@@ -429,6 +430,7 @@ private fun CameraScreen() {
                             if (found != null) {
                                 manualSkyAzimuth = found
                                 manualSkyMode = true
+                                azLocked = true
                                 visualTracker.reset()
                                 visualShiftX = 0f
                                 visualShiftY = 0f
@@ -738,6 +740,7 @@ private fun CameraScreen() {
                                     visualTrackInliers = 0
                                     visualTrackReliable = false
                                     manualSkyMode = true
+                                    azLocked = true
                                     opticalAzOffset = 0f
                                     opticalAltOffset = 0f
                                 }
@@ -797,7 +800,7 @@ private fun CameraScreen() {
                         drawCircle(Color.White.copy(alpha = 0.9f), radius = 8.dp.toPx(), center = point, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
                     }
                 }
-                if (skyGuide && (sensorAvailable || manualSkyMode) && skyLatitude != null && skyLongitude != null) Canvas(Modifier.fillMaxSize()) {
+                if (skyGuide && (sensorAvailable || (manualSkyMode && azLocked)) && skyLatitude != null && skyLongitude != null) Canvas(Modifier.fillMaxSize()) {
                     val latitude = skyLatitude!!
                     val longitude = skyLongitude!!
                     val now = System.currentTimeMillis()
@@ -827,9 +830,12 @@ private fun CameraScreen() {
                         val x = kotlin.math.cos(alt) * kotlin.math.sin(delta) / cosCenter
                         val y = (kotlin.math.cos(centerAltRad) * kotlin.math.sin(alt) -
                             kotlin.math.sin(centerAltRad) * kotlin.math.cos(alt) * kotlin.math.cos(delta)) / cosCenter
-                        if (kotlin.math.abs(x) > halfWidth || kotlin.math.abs(y) > halfHeight) return null
-                        val rawX = size.width * (0.5 + x / (2.0 * halfWidth)).toFloat()
-                        val rawY = size.height * (0.5 - y / (2.0 * halfHeight)).toFloat()
+                        val r = if (sensorAvailable) 0.0 else Math.toRadians(SkyAzimuthSolver.rollDegrees.toDouble())
+                        val sx = x * kotlin.math.cos(r) + y * kotlin.math.sin(r)
+                        val sy = -x * kotlin.math.sin(r) + y * kotlin.math.cos(r)
+                        if (kotlin.math.abs(sx) > halfWidth * 2 || kotlin.math.abs(sy) > halfHeight * 2) return null
+                        val rawX = size.width * (0.5 + sx / (2.0 * halfWidth)).toFloat()
+                        val rawY = size.height * (0.5 - sy / (2.0 * halfHeight)).toFloat()
                         return if (manualSkyMode && !sensorAvailable && visualTrackReliable) {
                             val dx = rawX - size.width * 0.5f
                             val dy = rawY - size.height * 0.5f
@@ -837,7 +843,7 @@ private fun CameraScreen() {
                             val sn = kotlin.math.sin(visualRotation)
                             Offset(
                                 size.width * 0.5f + visualScale * (cs * dx - sn * dy) + visualShiftX * size.width,
-                                size.height * 0.5f + visualScale * (sn * dx + cs * dy) + visualShiftY * size.height
+                                size.height * 0.5f + visualScale * (sn * dx + cs * dy)
                             )
                         } else Offset(rawX, rawY)
                     }
@@ -875,7 +881,15 @@ private fun CameraScreen() {
                         if (a != null && b != null) Triple(segment.name, a, b) else null
                     }
                     visibleSegments.forEach { (_, a, b) ->
-                        drawLine(Color(0xFFFFD36A).copy(alpha = 0.72f), a, b, strokeWidth = 1.0.dp.toPx())
+                        val d = b - a
+                        val len = d.getDistance()
+                        val gap = 5.dp.toPx()
+                        if (len > 2 * gap) {
+                            val u = d / len
+                            drawLine(Color(0xCC9FD0FF), a + u * gap, b - u * gap, 1.2.dp.toPx())
+                        }
+                        drawCircle(Color.White, 2.dp.toPx(), a)
+                        drawCircle(Color.White, 2.dp.toPx(), b)
                     }
                     // Place one label per visible constellation, near its visible linework.
                     val labelPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -907,7 +921,7 @@ private fun CameraScreen() {
                     }
                 }
                 if (skyGuide) Text(
-                    "SKY GUIDE • " + (if (!sensorAvailable) "MANUAL AZ ${"%.0f".format(manualSkyAzimuth)}° ALT ${"%.0f".format(manualSkyAltitude)}°" else "AZ ${"%.0f".format(skyAzimuth)}° ALT ${"%.0f".format(skyAltitude)}°") +
+                    "SKY GUIDE • " + (if (!sensorAvailable) "AZ ${if (azLocked) "%.0f".format(manualSkyAzimuth) + "°" else "--"} ALT ${"%.0f".format(manualSkyAltitude)}°" else "AZ ${"%.0f".format(skyAzimuth)}° ALT ${"%.0f".format(skyAltitude)}°") +
                         if (!sensorAvailable && !manualSkyMode) " • $sensorDiagnostic • ATUR ARAH"
                         else if (!locationPermissionGranted) " • IZINKAN LOKASI"
                         else if (skyLatitude == null || skyLongitude == null) " • MENUNGGU GPS"
