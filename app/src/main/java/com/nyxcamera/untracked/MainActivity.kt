@@ -903,8 +903,11 @@ private fun CameraScreen() {
                     }
                     val native = drawContext.canvas.nativeCanvas
                     visibleSegments.groupBy { if (it.first == "SerpensA" || it.first == "SerpensB") "Serpens" else it.first }.forEach { (rawName, segments) ->
-                        val centerX = segments.flatMap { listOf(it.second.x, it.third.x) }.average().toFloat()
-                        val topY = segments.flatMap { listOf(it.second.y, it.third.y) }.minOrNull() ?: return@forEach
+                        val onScreen = segments.flatMap { listOf(it.second, it.third) }
+                            .filter { it.x in 0f..size.width && it.y in 0f..size.height }
+                        if (onScreen.isEmpty()) return@forEach
+                        val centerX = onScreen.map { it.x }.average().toFloat()
+                        val centerY = onScreen.map { it.y }.average().toFloat()
                         val displayName = when (rawName) {
                             "Bootes" -> "Boötes"
                             "CanesVenatici" -> "Canes Venatici"
@@ -921,7 +924,8 @@ private fun CameraScreen() {
                             "SerpensA", "SerpensB" -> "Serpens"
                             else -> rawName
                         }
-                        native.drawText(displayName, centerX + 4.dp.toPx(), (topY - 4.dp.toPx()).coerceAtLeast(12.dp.toPx()), labelPaint)
+                        labelPaint.textAlign = android.graphics.Paint.Align.CENTER
+                        native.drawText(displayName.uppercase(), centerX, centerY, labelPaint)
                     }
                 }
                 if (skyGuide) Text(
