@@ -13,8 +13,8 @@ import android.hardware.SensorManager
  */
 class SkyOrientationSensor(
     context: Context,
-    private val onOrientation: (azimuthDegrees: Float, altitudeDegrees: Float, accuracy: Int) -> Unit,
-    private val onTilt: (altitudeDegrees: Float, rollDegrees: Float) -> Unit = { _, _ -> }
+    private val onTilt: (altitudeDegrees: Float, rollDegrees: Float) -> Unit = { _, _ -> },
+    private val onOrientation: (azimuthDegrees: Float, altitudeDegrees: Float, accuracy: Int) -> Unit
 ) : SensorEventListener {
     private val manager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
     private val rotation = FloatArray(9)
