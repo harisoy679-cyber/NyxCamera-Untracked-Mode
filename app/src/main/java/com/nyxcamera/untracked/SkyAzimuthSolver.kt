@@ -112,7 +112,8 @@ object SkyAzimuthSolver {
         verticalFov: Double,
         now: Long,
         latitude: Double,
-        longitude: Double
+        longitude: Double,
+        chosen: String? = null
     ): Float? {
         val stars = com.nyxcamera.untracked.sky.SkyCatalog.stars
         fun positions(list: List<com.nyxcamera.untracked.sky.SkyPoint>) = list.map {
@@ -124,6 +125,10 @@ object SkyAzimuthSolver {
         )?.let { return it }
 
         val point = detected.firstOrNull() ?: return null
+        if (chosen != null) return solveSingle(
+            point, centerAltitude, horizontalFov, verticalFov,
+            positions(stars.filter { it.name == chosen })
+        )
         val single = solveSingle(
             point, centerAltitude, horizontalFov, verticalFov,
             positions(stars.filter { it.name == "Sirius" || it.name == "Betelgeuse" })

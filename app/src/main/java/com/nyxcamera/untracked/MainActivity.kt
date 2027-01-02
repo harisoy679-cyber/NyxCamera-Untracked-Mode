@@ -159,6 +159,7 @@ private fun CameraScreen() {
     // Manual pointing fallback for devices without a usable compass/orientation sensor.
     var manualSkyMode by remember { mutableStateOf(prefs.getBoolean("manual_sky_mode", false)) }
     var azLocked by remember { mutableStateOf(false) }
+    var pinnedStar by remember { mutableStateOf<String?>(null) }
     var manualSkyAzimuth by remember { mutableFloatStateOf(prefs.getFloat("manual_sky_azimuth", 0f)) }
     var manualSkyAltitude by remember { mutableFloatStateOf(prefs.getFloat("manual_sky_altitude", 35f).coerceIn(-90f, 90f)) }
     // Collect a short stable orientation window while the optical calibration dialog is open.
@@ -424,7 +425,8 @@ private fun CameraScreen() {
                                     cam.verticalFieldOfViewDegrees,
                                     now,
                                     lat,
-                                    lon
+                                    lon,
+                                    pinnedStar
                                 )
                             }
                             if (found != null) {
@@ -667,6 +669,8 @@ private fun CameraScreen() {
                                         text = { Text("${star.name} • AZ ${"%.0f".format(entry.second)}° • ALT ${"%.0f".format(entry.third)}°") },
                                         onClick = {
                                             calibrationStar = star.name
+                                            pinnedStar = star.name
+                                            azLocked = false
                                             if (!sensorAvailable) {
                                                 manualSkyAzimuth = entry.second.toFloat()
                                                 manualSkyAltitude = entry.third.toFloat()
