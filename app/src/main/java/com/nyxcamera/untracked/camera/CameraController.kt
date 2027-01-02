@@ -593,6 +593,7 @@ class CameraController(private val context: Context, lens: Int = 0) {
         dy = 0
         rotationRadians = 0.0
         var sum: IntArray? = null
+        var hits: ShortArray? = null
         var w = 0
         var h = 0
         var last: TotalCaptureResult? = null
@@ -715,6 +716,7 @@ class CameraController(private val context: Context, lens: Int = 0) {
                         val centerY = (h - 1) / 2.0
                         val cosR = cos(rotationRadians)
                         val sinR = sin(rotationRadians)
+                        val count = hits ?: ShortArray(w * h).also { hits = it }
                         val rowTasks = (0 until mergeCores).map { part ->
                             java.util.concurrent.Callable {
                                 val firstRow = h * part / mergeCores
@@ -724,20 +726,10 @@ class CameraController(private val context: Context, lens: Int = 0) {
                                     for (x in 0 until w) {
                                 val rx = x - centerX
                                 val ry = y - centerY
-                                var sourceX = (centerX + rx * cosR - ry * sinR + dx).roundToInt()
-                                var sourceY = (centerY + rx * sinR + ry * cosR + dy).roundToInt()
-                                if (sourceX !in 0 until w || sourceY !in 0 until h) continue
-
-                                // RAW_SENSOR masih berupa mosaik Bayer. Rotasi subpiksel
-                                // dapat memindahkan sampel R ke posisi G/B (atau sebaliknya),
-                                // sehingga stacking menghasilkan warna palsu. Paksa koordinat
-                                // sumber tetap pada fase CFA yang sama dengan piksel tujuan.
-                                if ((sourceX and 1) != (x and 1)) {
-                                    sourceX += if (sourceX + 1 < w) 1 else -1
-                                }
-                                if ((sourceY and 1) != (y and 1)) {
-                                    sourceY += if (sourceY + 1 < h) 1 else -1
-                                }
+                                val fx = centerX + rx * cosR - ry * sinR + dx
+                                val fy = centerY + rx * sinR + ry * cosR + dy
+                                val sourceX = x + 2 * ((fx - x) / 2.0).roundToInt()
+                                val sourceY = y + 2 * ((fy - y) / 2.0).roundToInt()
                                 if (sourceX !in 0 until w || sourceY !in 0 until h) continue
                                 val sourceRow = base + sourceY * rowStride
                                 val offset = sourceRow + sourceX * pixelStride
@@ -757,6 +749,7 @@ class CameraController(private val context: Context, lens: Int = 0) {
                                         .coerceAtLeast(blackLevel)
                                 }
                                     acc[targetRow + x] += value
+                                    count[targetRow + x]++
                                     }
                                 }
                             }
@@ -778,6 +771,15 @@ class CameraController(private val context: Context, lens: Int = 0) {
                 }
                 last = result
                 onProgress(n, total)
+            }
+            hits?.let { c ->
+                val a = sum!!
+                for (i in a.indices) {
+                    val k = c[i].toInt()
+                    if (k in 1 until total) {
+                        a[i] = ((a[i].toLong() * total + k / 2) / k).toInt()
+                    }
+                }
             }
             // Pulihkan live preview sebelum pekerjaan berat menulis file hasil stacking.
             updatePreview(seconds, iso, focus)
