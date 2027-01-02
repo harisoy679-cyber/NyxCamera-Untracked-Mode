@@ -247,7 +247,14 @@ private fun CameraScreen() {
             sensorAvailable = false
             onDispose { }
         } else {
-            val sensor = SkyOrientationSensor(context) { azimuth, altitude, accuracy ->
+            val sensor = SkyOrientationSensor(
+                context,
+                onTilt = { altitude, roll ->
+                    manualSkyAltitude = altitude
+                    manualSkyMode = true
+                    SkyAzimuthSolver.rollDegrees = roll
+                }
+            ) { azimuth, altitude, accuracy ->
                 skyAzimuth = azimuth
                 skyAltitude = altitude
                 sensorAccuracy = accuracy
@@ -326,6 +333,8 @@ private fun CameraScreen() {
             visualTrackInliers = 0
             visualTrackReliable = false
         }
+        var lastSolve = 0L
+        var solving: kotlinx.coroutines.Job? = null
         while (true) {
             texture?.takeIf { it.isAvailable }?.getBitmap(160, 120)?.let { bitmap ->
                 val bins = IntArray(32)
@@ -394,6 +403,41 @@ private fun CameraScreen() {
                         visualScale = motion.scale
                         visualTrackInliers = motion.inliers
                         visualTrackReliable = motion.reliable
+                    }
+
+                    val lat = skyLatitude
+                    val lon = skyLongitude
+                    val cam = camera
+                    val tick = android.os.SystemClock.elapsedRealtime()
+                    if (visualTrackingEnabled && lat != null && lon != null && cam != null &&
+                        solving?.isActive != true && tick - lastSolve >= 3000L) {
+                        lastSolve = tick
+                        val centerAltitude = manualSkyAltitude
+                        solving = launch {
+                            val now = System.currentTimeMillis()
+                            val found = withContext(Dispatchers.Default) {
+                                SkyAzimuthSolver.find(
+                                    detected,
+                                    centerAltitude,
+                                    cam.horizontalFieldOfViewDegrees,
+                                    cam.verticalFieldOfViewDegrees,
+                                    now,
+                                    lat,
+                                    lon
+                                )
+                            }
+                            if (found != null) {
+                                manualSkyAzimuth = found
+                                manualSkyMode = true
+                                visualTracker.reset()
+                                visualShiftX = 0f
+                                visualShiftY = 0f
+                                visualRotation = 0f
+                                visualScale = 1f
+                                visualTrackInliers = 0
+                                visualTrackReliable = false
+                            }
+                        }
                     }
                 } else {
                     starPoints = emptyList()

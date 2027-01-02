@@ -13,7 +13,8 @@ import android.hardware.SensorManager
  */
 class SkyOrientationSensor(
     context: Context,
-    private val onOrientation: (azimuthDegrees: Float, altitudeDegrees: Float, accuracy: Int) -> Unit
+    private val onOrientation: (azimuthDegrees: Float, altitudeDegrees: Float, accuracy: Int) -> Unit,
+    private val onTilt: (altitudeDegrees: Float, rollDegrees: Float) -> Unit = { _, _ -> }
 ) : SensorEventListener {
     private val manager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
     private val rotation = FloatArray(9)
@@ -67,7 +68,12 @@ class SkyOrientationSensor(
             manager.unregisterListener(this)
         }
 
-        // Accelerometer alone cannot recover an absolute compass heading.
+        // On magnetometer-free devices, keep the accelerometer active for camera
+        // altitude and roll. It does not provide absolute azimuth, so available
+        // remains false and the visual star-pattern solver stays enabled.
+        if (accelerometer != null && magnetometer == null) {
+            return manager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_GAME)
+        }
         return false
     }
 
@@ -91,6 +97,21 @@ class SkyOrientationSensor(
             Sensor.TYPE_ACCELEROMETER -> {
                 smooth(gravity, event.values)
                 hasGravity = true
+                if (magnetometer == null) {
+                    val norm = kotlin.math.sqrt(
+                        gravity[0] * gravity[0] +
+                            gravity[1] * gravity[1] +
+                            gravity[2] * gravity[2]
+                    ).coerceAtLeast(0.001f)
+                    val altitude = Math.toDegrees(
+                        kotlin.math.asin((-gravity[2] / norm).coerceIn(-1f, 1f).toDouble())
+                    ).toFloat().coerceIn(-90f, 90f)
+                    val roll = Math.toDegrees(
+                        kotlin.math.atan2(gravity[0].toDouble(), gravity[1].toDouble())
+                    ).toFloat()
+                    SkyAzimuthSolver.rollDegrees = roll
+                    onTilt(altitude, roll)
+                }
                 calculateFallback()
             }
             Sensor.TYPE_MAGNETIC_FIELD -> {
