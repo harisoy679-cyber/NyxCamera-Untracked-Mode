@@ -967,7 +967,7 @@ private fun CameraScreen() {
                                             status = withContext(Dispatchers.IO) {
                                                 if (untrackedMode) current.capture(speeds[speed], iso.toInt(), focus, brighten, true) { frame, total ->
                                                     Handler(Looper.getMainLooper()).post {
-                                                        status = "Frame $frame/$total, jangan gerakkan HP"
+                                                        status = if (frame >= total) "Memproses…" else "Frame $frame/$total, jangan gerakkan HP"
                                                     }
                                                 } else if (current.canSnap(speeds[speed])) current.snap(speeds[speed], iso.toInt(), focus)
                                                 else current.capture(speeds[speed], iso.toInt(), focus, brighten) { frame, total ->
