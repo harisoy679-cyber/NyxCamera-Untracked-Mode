@@ -18,6 +18,9 @@ jobs:
           curl -fsSL https://services.gradle.org/distributions/gradle-8.2-bin.zip -o /tmp/gradle.zip
           unzip -q /tmp/gradle.zip -d /tmp
           echo "/tmp/gradle-8.2/bin" >> "$GITHUB_PATH"
+      - name: Unduh gambar rasi
+        working-directory: ${{ github.workspace }}
+        run: python3 -u tools/fetch_art.py
       - name: Build release APK
         run: gradle --no-daemon assembleRelease
       - uses: actions/upload-artifact@v4

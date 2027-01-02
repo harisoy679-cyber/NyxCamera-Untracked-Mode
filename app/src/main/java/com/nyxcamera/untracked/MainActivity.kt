@@ -125,6 +125,8 @@ private fun CameraScreen() {
     var settings by remember { mutableStateOf(false) }
     var showHistogram by remember { mutableStateOf(prefs.getBoolean("histogram", true)) }
     var skyGuide by remember { mutableStateOf(prefs.getBoolean("sky_guide", false)) }
+    var showArt by remember { mutableStateOf(prefs.getBoolean("sky_art", true)) }
+    var figures by remember { mutableStateOf(emptyList<ArtFigure>()) }
     var untrackedMode by remember { mutableStateOf(prefs.getBoolean("untracked_mode", false)) }
     var skyAzimuth by remember { mutableFloatStateOf(0f) }
     var skyAltitude by remember { mutableFloatStateOf(0f) }
@@ -301,20 +303,26 @@ private fun CameraScreen() {
     val textColor = if (red) Color(0xFFB0261E) else Color(0xFFEDEAE3)
     val panel = Color(0xFF12141B)
 
-    LaunchedEffect(speed, iso, focus, tab, brighten, lens, wb, autoWb, align, grid, timer, red, showHistogram, skyGuide, untrackedMode, opticalAzOffset, opticalAltOffset, opticalCalibrated, manualSkyMode, manualSkyAzimuth, manualSkyAltitude) {
+    LaunchedEffect(speed, iso, focus, tab, brighten, lens, wb, autoWb, align, grid, timer, red, showHistogram, skyGuide, showArt, untrackedMode, opticalAzOffset, opticalAltOffset, opticalCalibrated, manualSkyMode, manualSkyAzimuth, manualSkyAltitude) {
         prefs.edit()
             .putInt("speed_index", speed).putFloat("iso", iso).putFloat("focus", focus)
             .putString("tab", tab).putBoolean("brighten", brighten).putInt("lens", lens)
             .putInt("white_balance", wb).putBoolean("white_balance_auto", autoWb).putBoolean("star_alignment", align)
             .putBoolean("grid", grid).putInt("timer_seconds", timer)
              .putBoolean("night_mode", red).putBoolean("histogram", showHistogram)
-            .putBoolean("sky_guide", skyGuide).putBoolean("untracked_mode", untrackedMode)
+            .putBoolean("sky_guide", skyGuide).putBoolean("sky_art", showArt).putBoolean("untracked_mode", untrackedMode)
             .putBoolean("manual_sky_mode", manualSkyMode)
             .putFloat("manual_sky_azimuth", manualSkyAzimuth)
             .putFloat("manual_sky_altitude", manualSkyAltitude)
             .putBoolean("star_focus_assist", starAssist)
             .putFloat("optical_az_offset", opticalAzOffset).putFloat("optical_alt_offset", opticalAltOffset)
             .putBoolean("optical_calibrated", opticalCalibrated).apply()
+    }
+
+    LaunchedEffect(skyGuide, showArt) {
+        figures = if (skyGuide && showArt) {
+            withContext(Dispatchers.IO) { SkyArt.load(context) }
+        } else emptyList()
     }
 
     LaunchedEffect(Unit) {
@@ -615,6 +623,7 @@ private fun CameraScreen() {
                 item("Grid 3×3", "Garis bantu komposisi", onOff(grid)) { grid = !grid }
                 item("Histogram", "Sebaran terang gelap dari live view", onOff(showHistogram)) { showHistogram = !showHistogram }
                 item("Sky Guide", "Peta bintang dan objek langit di atas Live Preview", onOff(skyGuide)) { skyGuide = !skyGuide }
+                item("Ilustrasi rasi", "Gambar artistik rasi di atas peta bintang", onOff(showArt)) { showArt = !showArt }
                 item("Kalibrasi optik", "Sejajarkan arah sensor dengan sumbu optik teleskop", if (opticalCalibrated) "TERSIMPAN" else "ATUR") { opticalCalibrationDialog = true }
                 item("Bantuan fokus bintang", "Tandai titik cahaya dan ukur ketajaman live view", onOff(starAssist)) { starAssist = !starAssist }
                 item("Mode malam", "Warna merah agar mata tetap beradaptasi gelap", onOff(red)) { red = !red }
@@ -824,7 +833,7 @@ private fun CameraScreen() {
                     val centerAltRad = Math.toRadians(opticalCenterAlt)
                     val halfWidth = kotlin.math.tan(Math.toRadians(halfAz))
                     val halfHeight = kotlin.math.tan(Math.toRadians(halfAlt))
-                    fun project(azimuth: Double, altitude: Double): Offset? {
+                    fun project(azimuth: Double, altitude: Double, clip: Boolean = true): Offset? {
                         val az = Math.toRadians(azimuth)
                         val alt = Math.toRadians(altitude)
                         val delta = ((az - centerAzRad + 3.0 * Math.PI) % (2.0 * Math.PI)) - Math.PI
@@ -837,7 +846,7 @@ private fun CameraScreen() {
                         val r = if (sensorAvailable) 0.0 else Math.toRadians(SkyAzimuthSolver.rollDegrees.toDouble())
                         val sx = x * kotlin.math.cos(r) + y * kotlin.math.sin(r)
                         val sy = -x * kotlin.math.sin(r) + y * kotlin.math.cos(r)
-                        if (kotlin.math.abs(sx) > halfWidth * 2 || kotlin.math.abs(sy) > halfHeight * 2) return null
+                        if (clip && (kotlin.math.abs(sx) > halfWidth * 2 || kotlin.math.abs(sy) > halfHeight * 2)) return null
                         val rawX = size.width * (0.5 + sx / (2.0 * halfWidth)).toFloat()
                         val rawY = size.height * (0.5 - sy / (2.0 * halfHeight)).toFloat()
                         return if (manualSkyMode && !sensorAvailable && visualTrackReliable) {
@@ -850,6 +859,12 @@ private fun CameraScreen() {
                                 size.height * 0.5f + visualScale * (sn * dx + cs * dy)
                             )
                         } else Offset(rawX, rawY)
+                    }
+                    if (showArt && figures.isNotEmpty()) {
+                        SkyArt.draw(drawContext.canvas.nativeCanvas, figures, size.width, size.height) { ra, dec ->
+                            val (az, alt) = com.nyxcamera.untracked.sky.SkyCatalog.horizontal(ra, dec, now, latitude, longitude)
+                            project(az, alt, false)
+                        }
                     }
                     val projected = com.nyxcamera.untracked.sky.SkyCatalog.stars.associate { star ->
                         val (az, alt) = com.nyxcamera.untracked.sky.SkyCatalog.horizontal(star, now, latitude, longitude)

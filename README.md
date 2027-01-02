@@ -16,3 +16,8 @@ Standalone Android astrophotography camera for short untracked deep-sky sessions
 - Output is saved under `Pictures/NyxCamera Untracked`.
 
 This is an early engineering baseline. Camera hardware behavior, alignment accuracy, DNG metadata integrity and build output must be tested on-device before claiming production quality.
+
+
+## Sky art attribution
+
+Gambar rasi oleh Johan Meuris, Free Art License. Ilustrasi diunduh saat GitHub Actions berjalan dan dimuat hanya ketika Sky Guide serta Ilustrasi Rasi aktif.
