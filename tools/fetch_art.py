@@ -2,7 +2,7 @@
 """Unduh gambar rasi Stellarium ke app/src/main/assets/skyart. Simpan di tools."""
 import json, pathlib, time, urllib.request
 
-BASE = "https://raw.githubusercontent.com/Stellarium/stellarium-skycultures/master/modern/"
+BASE = "https://raw.githubusercontent.com/Stellarium/stellarium-skycultures/master/western/"
 STARS = "https://raw.githubusercontent.com/ofrohn/d3-celestial/master/data/stars.8.json"
 # Dihitung dari lokasi skrip, jadi tidak tergantung direktori kerja.
 OUT = pathlib.Path(__file__).resolve().parents[1] / "app/src/main/assets/skyart"
