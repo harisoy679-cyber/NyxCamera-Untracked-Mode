@@ -568,12 +568,12 @@ class CameraController(private val context: Context, lens: Int = 0) {
         } catch (_: Exception) {}
     }
 
-    fun capture(seconds: Double, iso: Int, focus: Float, brighten: Boolean, requireRawManualForLongExposure: Boolean = false, onProgress: (Int, Int) -> Unit): String {
+    fun capture(seconds: Double, iso: Int, focus: Float, brighten: Boolean, requireManualForLongExposure: Boolean = false, onProgress: (Int, Int) -> Unit): String {
         val s = session ?: return "Kamera belum siap"
         if (!seconds.isFinite() || seconds <= 0.0)
             return "Durasi eksposur tidak valid"
-        if (requireRawManualForLongExposure && seconds > 10.0 && (!raw || !manual))
-            return "Durasi panjang 60–240 detik memerlukan dukungan RAW dan kontrol manual pada kamera"
+        if (requireManualForLongExposure && seconds > 10.0 && !manual)
+            return "Durasi panjang memerlukan kontrol manual pada kamera untuk stacking yang akurat"
 
         // Never silently clamp the requested integration time. A capped frame
         // count would otherwise make a 240 s session save only a fraction of
@@ -590,6 +590,7 @@ class CameraController(private val context: Context, lens: Int = 0) {
         dy = 0
         rotationRadians = 0.0
         var sum: IntArray? = null
+        var jpegPixels: IntArray? = null
         var w = 0
         var h = 0
         var last: TotalCaptureResult? = null
@@ -756,11 +757,60 @@ class CameraController(private val context: Context, lens: Int = 0) {
                         val bytes = ByteArray(plane.buffer.remaining()).also { b -> plane.buffer.get(b) }
                         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                             ?: throw IllegalStateException("JPEG dari kamera tidak bisa dibaca")
-                        val acc = sum ?: newBuffer(w.toLong() * h * 3, w.toLong() * h * 4).also { a -> sum = a }
-                        val row = IntArray(w)
-                        for (y in 0 until h) {
-                            bitmap.getPixels(row, 0, w, 0, y, w, 1)
-                            for (x in 0 until w) for (c in 0..2) acc[(y * w + x) * 3 + c] += (row[x] shr (16 - c * 8)) and 255
+                        // Account for the decoded bitmap and reusable pixel buffer while aligned.
+                        val extraBytes = w.toLong() * h * (if (align) 8L else 4L)
+                        val acc = sum ?: newBuffer(w.toLong() * h * 3, extraBytes).also { a -> sum = a }
+                        val pixelBuffer: IntArray? = if (align) {
+                            val pixelCount = w * h
+                            val reusable = jpegPixels
+                            val selected = if (reusable != null && reusable.size == pixelCount) reusable
+                                else IntArray(pixelCount).also { jpegPixels = it }
+                            bitmap.getPixels(selected, 0, w, 0, 0, w, h)
+                            selected
+                        } else null
+                        if (pixelBuffer != null) {
+                            // Reuse the existing RAW star tracker on JPEG luminance.
+                            fun luminance(x: Int, y: Int): Int {
+                                val color = pixelBuffer[y * w + x]
+                                val red = (color shr 16) and 0xff
+                                val green = (color shr 8) and 0xff
+                                val blue = color and 0xff
+                                return (red * 77 + green * 150 + blue * 29) shr 8
+                            }
+                            if (n == 1) stars = findStars(w, h, ::luminance)
+                            else track(w, h, ::luminance)
+
+                            val centerX = (w - 1) / 2.0
+                            val centerY = (h - 1) / 2.0
+                            val cosR = cos(rotationRadians)
+                            val sinR = sin(rotationRadians)
+                            for (y in 0 until h) {
+                                val ry = y - centerY
+                                val targetRow = y * w * 3
+                                for (x in 0 until w) {
+                                    val rx = x - centerX
+                                    val sourceX = (centerX + rx * cosR - ry * sinR + dx).roundToInt()
+                                    val sourceY = (centerY + rx * sinR + ry * cosR + dy).roundToInt()
+                                    if (sourceX !in 0 until w || sourceY !in 0 until h) continue
+                                    val color = pixelBuffer[sourceY * w + sourceX]
+                                    val index = targetRow + x * 3
+                                    acc[index] += (color shr 16) and 0xff
+                                    acc[index + 1] += (color shr 8) and 0xff
+                                    acc[index + 2] += color and 0xff
+                                }
+                            }
+                        } else {
+                            val row = IntArray(w)
+                            for (y in 0 until h) {
+                                bitmap.getPixels(row, 0, w, 0, y, w, 1)
+                                for (x in 0 until w) {
+                                    val color = row[x]
+                                    val index = (y * w + x) * 3
+                                    acc[index] += (color shr 16) and 0xff
+                                    acc[index + 1] += (color shr 8) and 0xff
+                                    acc[index + 2] += color and 0xff
+                                }
+                            }
                         }
                         bitmap.recycle()
                     }
@@ -795,7 +845,7 @@ class CameraController(private val context: Context, lens: Int = 0) {
 
     private fun findStars(w: Int, h: Int, px: (Int, Int) -> Int): List<Pair<Int, Int>> {
         if (w < 160 || h < 160) return emptyList()
-        // Estimate both sky background and noise using sparse same-CFA samples.
+        // Estimate sky background and noise using sparse 2×2 image samples.
         // Median absolute deviation adapts the threshold to dark and noisy sensors.
         val background = ArrayList<Int>()
         for (y in 8 until h - 8 step 24) for (x in 8 until w - 8 step 24)
@@ -827,7 +877,7 @@ class CameraController(private val context: Context, lens: Int = 0) {
         for ((x, y, value) in candidates.sortedByDescending { it.third }) {
             if (selected.size >= 240) break
             if (selected.none { kotlin.math.abs(it.first - x) < 10 && kotlin.math.abs(it.second - y) < 10 }) {
-                // Require a small same-colour stellar footprint. Very bright
+                // Require a compact stellar footprint. Very bright
                 // saturated stars remain eligible even when their profile is flat.
                 val support = neighboursForStar(x, y, px)
                 if (support >= median + noiseFloor * 2 ||
@@ -872,7 +922,7 @@ class CameraController(private val context: Context, lens: Int = 0) {
             }
             if (bestX < 0) continue
 
-            // Sub-pixel centroid from a small same-phase neighbourhood. A local
+            // Sub-pixel centroid from a small local neighbourhood. A local
             // floor suppresses background while retaining faint stellar profiles.
             val samples = ArrayList<Triple<Double, Double, Double>>()
             val floor = minOf(
