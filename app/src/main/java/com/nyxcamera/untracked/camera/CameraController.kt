@@ -52,6 +52,9 @@ class CameraController(private val context: Context, lens: Int = 0) {
     // Penyimpanan di latar belakang: maksimal 2 foto menunggu agar memori aman.
     @Volatile var onSaved: ((String) -> Unit)? = null
     private val saver = java.util.concurrent.Executors.newSingleThreadExecutor()
+    // Pool permanen untuk merge RAW; setiap worker memiliki rentang baris acc yang terpisah.
+    private val mergeCores = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+    private val mergePool = java.util.concurrent.Executors.newFixedThreadPool(mergeCores)
     private val slots = java.util.concurrent.Semaphore(2)
     @Volatile var lastSavedUri: Uri? = null
     private var transform: android.hardware.camera2.params.ColorSpaceTransform? = null
@@ -708,13 +711,17 @@ class CameraController(private val context: Context, lens: Int = 0) {
                         // Jalur merge utama dibuat inline agar tidak memanggil fungsi px()
                         // dan CameraCharacteristics untuk setiap sampel RAW (jutaan kali).
                         val maxOffset = data.limit() - 2
-                        for (y in 0 until h) {
-                            val centerX = (w - 1) / 2.0
-                            val centerY = (h - 1) / 2.0
-                            val cosR = cos(rotationRadians)
-                            val sinR = sin(rotationRadians)
-                            val targetRow = y * w
-                            for (x in 0 until w) {
+                        val centerX = (w - 1) / 2.0
+                        val centerY = (h - 1) / 2.0
+                        val cosR = cos(rotationRadians)
+                        val sinR = sin(rotationRadians)
+                        val rowTasks = (0 until mergeCores).map { part ->
+                            java.util.concurrent.Callable {
+                                val firstRow = h * part / mergeCores
+                                val lastRow = h * (part + 1) / mergeCores
+                                for (y in firstRow until lastRow) {
+                                    val targetRow = y * w
+                                    for (x in 0 until w) {
                                 val rx = x - centerX
                                 val ry = y - centerY
                                 var sourceX = (centerX + rx * cosR - ry * sinR + dx).roundToInt()
@@ -749,9 +756,13 @@ class CameraController(private val context: Context, lens: Int = 0) {
                                     (rawValue - ((dark.toInt() and 0xffff) - blackLevel).coerceAtLeast(0))
                                         .coerceAtLeast(blackLevel)
                                 }
-                                acc[targetRow + x] += value
+                                    acc[targetRow + x] += value
+                                    }
+                                }
                             }
                         }
+                        // Tunggu semua part selesai sebelum Image ditutup atau frame berikutnya diproses.
+                        mergePool.invokeAll(rowTasks).forEach { it.get() }
                     } else {
                         val bytes = ByteArray(plane.buffer.remaining()).also { b -> plane.buffer.get(b) }
                         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
@@ -1223,6 +1234,7 @@ class CameraController(private val context: Context, lens: Int = 0) {
         }
         saver.execute { try { oldReader?.close() } catch (_: Exception) {} }
         saver.shutdown()
+        mergePool.shutdown()
         try { oldPreview?.release() } catch (_: Exception) {}
         thread.quitSafely()
     }
